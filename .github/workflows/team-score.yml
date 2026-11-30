@@ -1,0 +1,92 @@
+name: Team score
+
+# A pull request may not lower a team score, even when its own checks pass.
+# Measures the lawyer-packet score, the rehearsal scorecard, the known-bad cases and
+# the self-test cases on main and on main with this pull request merged in, and goes
+# red on any drop. See .github/team-score/README.md.
+#
+# An intended drop: the owner adds the label team-score-drop-ok and a line
+# "Team score drop: <reason>" to the PR body. A new push takes the label off, so the
+# OK covers only the commit the owner looked at.
+# Not a required check: whether to require it is the owner's setting.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
+
+concurrency:
+  group: team-score-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LABEL: team-score-drop-ok
+
+jobs:
+  owner-ok:
+    # Runs no code from the pull request. Its only write: taking the label off after a new push.
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      issues: read
+    outputs:
+      ok: ${{ steps.ok.outputs.ok }}
+    steps:
+      - id: ok
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          OWNER: ${{ github.repository_owner }}
+          ACTION: ${{ github.event.action }}
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'team-score-drop-ok') }}
+        run: |
+          ok=false
+          if [ "$HAS_LABEL" = "true" ]; then
+            if [ "$ACTION" = "synchronize" ]; then
+              gh api -X DELETE "repos/$REPO/issues/$PR/labels/$LABEL" >/dev/null
+              echo "New push: took off $LABEL. The owner's OK covered the earlier commit only."
+            else
+              who=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
+                --jq ".[] | select(.event == \"labeled\" and .label.name == \"$LABEL\") | .actor.login" | tail -1)
+              if [ "$who" = "$OWNER" ]; then
+                ok=true
+                echo "$LABEL was added by the owner ($OWNER)."
+              else
+                echo "$LABEL was added by '$who', not the owner: not counted."
+              fi
+            fi
+          fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+  gate:
+    needs: owner-ok
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install rdflib pyshacl
+      - name: Main as it stands (the merge commit's first parent), which is also the grader
+        run: git worktree add -q --detach "$RUNNER_TEMP/main" HEAD^1
+      - name: The gate's own known-bad cases
+        run: python3 .github/team-score/team_score.py --selftest
+      - name: No team score goes down
+        env:
+          OWNER_OK: ${{ needs.owner-ok.outputs.ok }}
+        run: |
+          args=(--before "$RUNNER_TEMP/main" --after "$GITHUB_WORKSPACE")
+          if [ "$OWNER_OK" = "true" ]; then
+            jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/body.txt"
+            args+=(--override-body "$RUNNER_TEMP/body.txt")
+          fi
+          # Main's copy of the gate, so a pull request cannot loosen the gate it is graded by.
+          gate="$RUNNER_TEMP/main/.github/team-score/team_score.py"
+          [ -f "$gate" ] || gate=.github/team-score/team_score.py  # until the gate is on main
+          python3 "$gate" "${args[@]}"

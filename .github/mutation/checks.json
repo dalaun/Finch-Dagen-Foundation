@@ -600,6 +600,37 @@
      "replace": "status, detail = \"ok\", f\"stayed green: {m['why']}\""
     }
    ]
+  },
+  {
+   "id": "team-score",
+   "source": [
+    ".github/team-score/team_score.py"
+   ],
+   "run": "python3 .github/team-score/team_score.py --selftest",
+   "timeout": 900,
+   "mutants": [
+    {
+     "id": "count-drop-ignored",
+     "why": "a team score count going down must turn the gate red",
+     "file": ".github/team-score/team_score.py",
+     "find": "elif a is None or a < b:",
+     "replace": "elif a is None:"
+    },
+    {
+     "id": "ok-without-reason",
+     "why": "the owner's label counts only with a 'Team score drop: <reason>' line",
+     "file": ".github/team-score/team_score.py",
+     "find": "if body is not None and reason:",
+     "replace": "if body is not None:"
+    },
+    {
+     "id": "pr-grades-itself",
+     "why": "the packet grader must come from main, so a pull request cannot loosen the grader it is scored by",
+     "file": ".github/team-score/team_score.py",
+     "find": "str(grader / \"tests\" / \"rehearsal\" / \"packet_scorecard.py\")",
+     "replace": "str(tree / \"tests\" / \"rehearsal\" / \"packet_scorecard.py\")"
+    }
+   ]
   }
  ]
 }
