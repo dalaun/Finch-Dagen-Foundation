@@ -41,6 +41,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 SELF_ID = "team-score"
 OVERRIDE_RE = re.compile(r"^\s*team score drop:\s*(\S.*?)\s*$", re.I | re.M)
+# The self-test measures two light self-tests only; the gate itself measures all of them.
+# Running every self-test three times here slowed the mutation guard's other checks past their timeout.
+SELFTEST_SAMPLE = {"transition-twin", "rehearsal-selftest"}
 OK_LINE = re.compile(r"^\s*ok\b", re.M)
 PASS_LINE = re.compile(r"^PASS ((?:PK|SC)\d+)\b", re.M)
 PACKET_LINE = re.compile(r"^Packet: (\d+) of \d+ pass; traced (\d+) of \d+ \(top tier (\d+) of \d+", re.M)
@@ -115,13 +118,13 @@ def known_bad(tree: Path) -> dict:
     return out
 
 
-def selftests(tree: Path, grader: Path) -> dict:
+def selftests(tree: Path, grader: Path, only: set | None = None) -> dict:
     """Cases passing in each self-test that main's checks.json lists (main's list, so a
     pull request cannot hide a self-test by dropping its entry)."""
     out = {}
     for c in checks_config(grader).get("checks", []):
         cmd = c.get("run", "")
-        if c["id"] == SELF_ID or "--selftest" not in cmd.split():
+        if c["id"] == SELF_ID or "--selftest" not in cmd.split() or (only and c["id"] not in only):
             continue
         code, text = run(cmd, tree, c.get("timeout", 900), shell=True)
         n = len(OK_LINE.findall(text))
@@ -129,20 +132,20 @@ def selftests(tree: Path, grader: Path) -> dict:
     return out
 
 
-def measure(tree: Path, grader: Path) -> dict:
+def measure(tree: Path, grader: Path, only: set | None = None) -> dict:
     scratch = Path(tempfile.mkdtemp(prefix="team-score-"))
     try:
         res = engine_results(tree, scratch)
         return {**packet(tree, grader, res), **scorecard(tree, grader, res),
-                **known_bad(tree), **selftests(tree, grader)}
+                **known_bad(tree), **selftests(tree, grader, only)}
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def both(main: Path, *others: Path) -> list[dict]:
+def both(main: Path, *others: Path, only: set | None = None) -> list[dict]:
     """Measure main and each other tree side by side (separate trees, so no clash), main as grader."""
     with ThreadPoolExecutor(max_workers=1 + len(others)) as ex:
-        return [f.result() for f in [ex.submit(measure, t, main) for t in (main, *others)]]
+        return [f.result() for f in [ex.submit(measure, t, main, only) for t in (main, *others)]]
 
 
 # ------------------------------------------------------------------ compare
@@ -248,7 +251,7 @@ def selftest() -> int:
         main, again, bad = _copy(tmp / "main"), _copy(tmp / "again"), _copy(tmp / "bad")
         _lower(bad, _a_traced_question(main))
         try:
-            before, again_m, after = both(main, again, bad)
+            before, again_m, after = both(main, again, bad, only=SELFTEST_SAMPLE)
         except Unmeasured as e:
             check(False, f"measure this repo: {e}")
             print(f"\n{fails} failed")
