@@ -39,7 +39,7 @@ on:
         required: false
         default: ''
       report:
-        description: The full report, naming the full head commit and each command run with its result
+        description: "The full report: the full head commit, each command run with its result, and for a pass one line per check case the pull request adds: KB: <the case's message> -- RED <the input or edit that broke it>"
         required: true
 
 permissions:

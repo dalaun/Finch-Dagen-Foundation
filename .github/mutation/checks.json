@@ -481,6 +481,30 @@
      "file": ".github/lane/verifier_pass.py",
      "find": "if desc.split(\" \")[1:2] != [head_sha[:12]]:",
      "replace": "if False:"
+    },
+    {
+     "id": "kb-red-not-required",
+     "why": "a KB line must say RED: a case never seen red does not count as proven",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "kb = [ln for ln in kb if ln.startswith(\"KB:\") and re.search(r\"\\bRED\\b\", ln)]",
+     "replace": "kb = [ln for ln in kb if ln.startswith(\"KB:\")]",
+     "expect": "FAIL  known-bad: a KB line that never says RED"
+    },
+    {
+     "id": "kb-unpatched-file-passes",
+     "why": "a .py file GitHub sent no patch for cannot be read, so it is refused (missing means red)",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "            if f.get(\"additions\", 0):\n                out.append((name, 0, None))\n",
+     "replace": "",
+     "expect": "FAIL  known-bad: a .py file GitHub sent no patch for"
+    },
+    {
+     "id": "kb-multiline-call-cut",
+     "why": "a case whose message is on the next line is still found and named",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "            for nxt in added[i + 1:i + 4]:",
+     "replace": "            for nxt in added[i + 1:i + 1]:",
+     "expect": "FAIL  known-bad: added ok/expect cases found"
     }
    ]
   },
@@ -522,6 +546,104 @@
       }
      ],
      "expect": "Authority axioms found in vocabulary"
+    }
+   ]
+  },
+  {
+   "id": "privacy",
+   "source": [
+    ".github/privacy/privacy_check.py"
+   ],
+   "run": "python3 .github/privacy/privacy_check.py --selftest",
+   "mutants": [
+    {
+     "id": "per-commit-off",
+     "why": "a term added in one commit and removed in the next was still published: red",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "        rows += list(commit_lines(base, head or \"HEAD\", cwd))",
+     "replace": "        pass",
+     "expect": "FAIL  a term added in one commit"
+    },
+    {
+     "id": "terms-optional",
+     "why": "with no private-term list nothing private was checked: red (missing means red)",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "    if require_terms and not terms:",
+     "replace": "    if False:",
+     "expect": "FAIL  list missing in CI mode"
+    },
+    {
+     "id": "terms-never-match",
+     "why": "a private term in an added line: red",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "    out = [f\"private-term #{i}\" for i, rx in enumerate(terms, 1) if rx.search(line)]",
+     "replace": "    out = []",
+     "expect": "FAIL  a private term, any case"
+    },
+    {
+     "id": "allow-silences-terms",
+     "why": "the allow marker covers example secret shapes, never a private term",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "    if ALLOW in line:\n        return out\n",
+     "replace": "    if ALLOW in line:\n        return []\n",
+     "expect": "FAIL  the allow marker never silences a private term"
+    },
+    {
+     "id": "email-off",
+     "why": "a personal email in an added line: red",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "    out += [\"contact (email)\" for m in EMAIL.finditer(line) if not SAFE_EMAIL.search(m.group(0))]\n",
+     "replace": "",
+     "expect": "FAIL  a personal email"
+    },
+    {
+     "id": "file-names-off",
+     "why": "a private term in a new file's name: red",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "                problems.append((f, 0, h + \" in the file's name\"))",
+     "replace": "                pass",
+     "expect": "FAIL  a private term in a new file's name"
+    }
+   ]
+  },
+  {
+   "id": "agent-rules",
+   "source": [
+    ".github/agent-rules/agent_rules_check.py"
+   ],
+   "run": "python3 .github/agent-rules/agent_rules_check.py --selftest",
+   "mutants": [
+    {
+     "id": "pin-ignored",
+     "why": "a changed Ponytail copy is not the pinned one: red",
+     "file": ".github/agent-rules/agent_rules_check.py",
+     "find": "    elif hashlib.sha256(p.read_bytes()).hexdigest() != PONYTAIL_SHA256:",
+     "replace": "    elif False:",
+     "expect": "FAIL  a line added to the pinned Ponytail copy"
+    },
+    {
+     "id": "empty-section-ok",
+     "why": "a required section with nothing under it: red",
+     "file": ".github/agent-rules/agent_rules_check.py",
+     "find": "            elif not body:",
+     "replace": "            elif False:",
+     "expect": "FAIL  a required section emptied"
+    },
+    {
+     "id": "badge-path-unchecked",
+     "why": "if the badge stops reading the files DAILY-RUN.md names, AGENTS.md never reaches it: red",
+     "file": ".github/agent-rules/agent_rules_check.py",
+     "find": "BADGE_PHRASES = [\"rehearsal/loop/DAILY-RUN.md\", \"DAILY-RUN.md itself and the files it names\"]",
+     "replace": "BADGE_PHRASES = [\"rehearsal/loop/DAILY-RUN.md\"]",
+     "expect": "FAIL  the badge's prompt stops reading named files"
+    },
+    {
+     "id": "daily-run-unchecked",
+     "why": "DAILY-RUN.md must name AGENTS.md: red when it stops",
+     "file": ".github/agent-rules/agent_rules_check.py",
+     "find": "    if daily is None or \"AGENTS.md\" not in daily:",
+     "replace": "    if daily is None:",
+     "expect": "FAIL  DAILY-RUN.md stops naming AGENTS.md"
     }
    ]
   },
