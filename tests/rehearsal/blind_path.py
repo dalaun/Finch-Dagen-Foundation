@@ -431,6 +431,10 @@ def selftest() -> int:
             if not ok:
                 fails.append(name)
             return
+        if not isinstance(got, dict):  # returned something instead of refusing: the rule didn't hold
+            print(f"  BAD {name}: returned {str(got)[:60]} instead of going red")
+            fails.append(name)
+            return
         if isinstance(got, dict) and "result" in got:
             ok = got["result"] == verdict
             print(f"  {'ok ' if ok else 'BAD'} {name}: grader says {got['result']}")
