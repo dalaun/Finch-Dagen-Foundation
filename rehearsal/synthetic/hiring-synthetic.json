@@ -515,7 +515,7 @@
           }
         }
       ],
-      "note": "Cost is personal (262). Paid by the company it is a payment to the founder (pay or a dividend, ASSUMPTION Q53), not a company expense; the founder is the household employer and files Schedule H once one worker is paid $3,000 or more in 2026 (Topic 756)."
+      "note": "Cost is personal (262). Paid by the company it is a payment to the founder (pay or a dividend, ASSUMPTION SQ53), not a company expense; the founder is the household employer and files Schedule H once one worker is paid $3,000 or more in 2026 (Topic 756)."
     },
     {
       "owner_share": 1.0,
@@ -654,7 +654,7 @@
         "services_beyond_an_investor": true,
         "bona_fide_under_scrutiny": null
       },
-      "note": "FO5 stays amber: the founder would be the client trusts' trustee and the manager's owner, so an independent co-trustee approves the management agreement (Q51)."
+      "note": "FO5 stays amber: the founder would be the client trusts' trustee and the manager's owner, so an independent co-trustee approves the management agreement (SQ51)."
     },
     {
       "owner_share": 1.0,

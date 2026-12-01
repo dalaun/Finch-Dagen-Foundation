@@ -52,7 +52,7 @@ SAFE_ADVANCE_DAYS = 30
 SAFE_SUBSTANTIATE_DAYS = 60
 SAFE_RETURN_DAYS = 120
 
-# ASSUMPTION (counsel queue Q38): 1.62-2(k) gives no number for a "pattern of
+# ASSUMPTION (staged question SQ38): 1.62-2(k) gives no number for a "pattern of
 # abuse". The rehearsal calls it a pattern when half or more of the year's
 # payments fail a test. Most defensible reading, not the most favorable: a
 # lower share would be safer for the payor, so this threshold is a flag, never
@@ -89,7 +89,7 @@ def terms_in_force(plan: dict, on) -> dict:
     """Terms that govern a payment made on `on`: the declared terms plus every
     amendment adopted on or before that day. An amendment counts from the day
     it was adopted, whatever effective date it claims, so a later amendment can
-    never reach back to cover a payment already made (ASSUMPTION, Q44)."""
+    never reach back to cover a payment already made (ASSUMPTION, SQ44)."""
     t = dict(plan["terms"])
     for a in sorted(plan.get("amendments", []), key=lambda a: a["adopted_on"]):
         if on is None or _d(a["adopted_on"]) <= on:
@@ -172,11 +172,11 @@ def run_accountable(plan: dict, rates: dict, as_of=None) -> dict:
     checks = []
     first_paid = min((_d(e["paid"]) for e in events), default=None)
     declared = _d(plan.get("declared_on"))
-    # DP0 declared before money moves. ASSUMPTION (Q39): the regulation tests an
+    # DP0 declared before money moves. ASSUMPTION (SQ39): the regulation tests an
     # "arrangement"; it does not say in words that it must be written and dated
     # first. The rehearsal requires a dated written plan as the evidence of one.
     checks.append(("DP0", "pass" if declared and (first_paid is None or declared <= first_paid) else "fail",
-                   "Plan declared (written, dated) before the first payment under it", "ASSUMPTION, Q39"))
+                   "Plan declared (written, dated) before the first payment under it", "ASSUMPTION, SQ39"))
     # DP1 the declared terms sit inside the fixed date safe harbor
     inside = (t["substantiation_days"] <= SAFE_SUBSTANTIATE_DAYS and t["return_excess_days"] <= SAFE_RETURN_DAYS
               and t["advance_max_days_before_expense"] <= SAFE_ADVANCE_DAYS)
@@ -184,7 +184,7 @@ def run_accountable(plan: dict, rates: dict, as_of=None) -> dict:
                    "Declared terms are inside the 30/60/120-day fixed date method (longer can still be reasonable on the facts)",
                    "Reg. 1.62-2(g)(1), (g)(2)(i)"))
     # DP3 no amendment reaches back to cover a payment already made. ASSUMPTION
-    # (Q44): the text read says nothing about amendments; the rehearsal holds
+    # (SQ44): the text read says nothing about amendments; the rehearsal holds
     # each payment to the terms in force on the day it was paid.
     retro = []
     for am in plan.get("amendments", []):
@@ -192,7 +192,7 @@ def run_accountable(plan: dict, rates: dict, as_of=None) -> dict:
         retro += [e["id"] for e in events if eff <= _d(e["paid"]) < adopted]
     checks.append(("DP3", "fail" if retro else "pass",
                    "No amendment adopted after a payment claims to cover it; each payment is held to the terms in force when paid"
-                   + (f" (reached back to: {', '.join(retro)})" if retro else ""), "ASSUMPTION, Q44"))
+                   + (f" (reached back to: {', '.join(retro)})" if retro else ""), "ASSUMPTION, SQ44"))
     # AP0 the payee is an employee (register B4: a disregarded owner can't use one)
     checks.append(("AP0", _v(plan["facts"]["founder_is_employee_not_disregarded_owner"]),
                    "The person reimbursed is an employee of the payor", "Reg. 1.62-2(d)(1); register B4"))
@@ -222,7 +222,7 @@ def run_accountable(plan: dict, rates: dict, as_of=None) -> dict:
     abuse = share >= ABUSE_SHARE
     checks.append(("AP5", "fail" if abuse else "pass",
                    f"No pattern of abuse: {len(failing)} of {len(events)} payments fail a test (threshold {ABUSE_SHARE:.0%}, ASSUMPTION)",
-                   "Reg. 1.62-2(k); ASSUMPTION, Q38"))
+                   "Reg. 1.62-2(k); ASSUMPTION, SQ38"))
     # DP4 early drift: a pattern under (k) is a plan-level failure, so the first
     # broken payment is flagged as risk to the whole arrangement, dated, with
     # the day the running share first reached the threshold if it did.
@@ -240,11 +240,11 @@ def run_accountable(plan: dict, rates: dict, as_of=None) -> dict:
                   f"; {max(0, math.ceil(ABUSE_SHARE * len(events)) - len(failing))} more broken payment(s) reach the threshold"))
     else:
         lab = "No drift: no payment has broken the plan"
-    checks.append(("DP4", "amber" if first else "pass", lab, "Reg. 1.62-2(k); threshold ASSUMPTION, Q38"))
+    checks.append(("DP4", "amber" if first else "pass", lab, "Reg. 1.62-2(k); threshold ASSUMPTION, SQ38"))
     # Reconcile: what is wages. Arrangement-level failure (k, or the employee
     # test) makes every payment wages (1.62-2(c)(3)(i), (c)(5), (k)). A single
     # failed payment under a plan that otherwise holds is counted as wages for
-    # that payment only: ASSUMPTION, Q40 (the per-payment rule was not read).
+    # that payment only: ASSUMPTION, SQ40 (the per-payment rule was not read).
     paid_total = sum(max(e["amount"], e.get("advance", 0)) for e in events)
     whole_fails = abuse or plan["facts"]["founder_is_employee_not_disregarded_owner"] is not True
     if whole_fails:
@@ -258,7 +258,7 @@ def run_accountable(plan: dict, rates: dict, as_of=None) -> dict:
                 wages += max(e["amount"], e.get("advance", 0))
             elif r["AP4"] is False:
                 wages += max(0.0, e.get("advance", 0) - e["amount"])
-        basis = "only the failed payments (ASSUMPTION, Q40)" if wages else "nothing; all payments accountable"
+        basis = "only the failed payments (ASSUMPTION, SQ40)" if wages else "nothing; all payments accountable"
     emp = rates["employee_income_tax_marginal"] + rates["state_income_tax"] + rates["employee_fica"]
     cost = round(wages * emp + wages * rates["employer_fica"], 2)
     return {"id": plan["id"], "instance": plan["instance"], "label": plan["label"],
@@ -277,8 +277,8 @@ def run_foundation_reimbursement(plan: dict) -> dict:
     checks = [
         ("FR1", _v(f["expense_tied_to_named_program"]), "Reimbursed expense is reasonable and necessary to an exempt purpose (a named program)", "IRC 4941(d)(2)(E); Reg. 53.4941(d)-3(c)(1)"),
         ("FR2", _v(f["amount_at_or_below_documented_benchmark"]), "Amount is not excessive, against a documented benchmark", "Reg. 53.4941(d)-3(c)(1)"),
-        ("FR3", _v(f["approved_without_payee_vote"]), "Approved by people other than the payee", "ASSUMPTION, Q41 (governance control, not in the regulation's words)"),
-        ("FR4", _v(f["substantiated_under_declared_policy"]), "Substantiated under the Foundation's declared expense policy", "ASSUMPTION, Q41 (the regulation does not require an accountable plan)"),
+        ("FR3", _v(f["approved_without_payee_vote"]), "Approved by people other than the payee", "ASSUMPTION, SQ41 (governance control, not in the regulation's words)"),
+        ("FR4", _v(f["substantiated_under_declared_policy"]), "Substantiated under the Foundation's declared expense policy", "ASSUMPTION, SQ41 (the regulation does not require an accountable plan)"),
     ]
     return _pack(plan, checks, "If FR1 or FR2 fails, the payment is tested as self-dealing (IRC 4941(d)(1)(E)).")
 
@@ -292,7 +292,7 @@ def run_expenditure_responsibility(plan: dict) -> dict:
         checks = [("ER0", "pass", "Grantee is a public charity or exempt operating foundation: expenditure responsibility not required", "IRC 4945(d)(4)")]
     else:
         checks = [
-            ("ER1", _v(f["written_grant_agreement_states_purpose"]), "Purpose declared in writing before the grant is paid", "ASSUMPTION, Q42 (Reg. 53.4945-5 not traced)"),
+            ("ER1", _v(f["written_grant_agreement_states_purpose"]), "Purpose declared in writing before the grant is paid", "ASSUMPTION, SQ42 (Reg. 53.4945-5 not traced)"),
             ("ER2", _v(f["spent_solely_for_declared_purpose"]), "Grant spent solely for the purpose for which made", "IRC 4945(h)(1)"),
             ("ER3", _v(f["full_reports_obtained_from_grantee"]), "Full and complete reports obtained from the grantee", "IRC 4945(h)(2)"),
             ("ER4", _v(f["reported_to_irs_on_990pf"]), "Full and detailed reports made to the Secretary", "IRC 4945(h)(3)"),
@@ -307,11 +307,11 @@ def run_exemption_narrative(plan: dict) -> dict:
     checks = [
         ("EX1", _v(f["form_1023_filed_with_narrative"]), "Form 1023 filed within 15 months, with the activities described", "IRC 508(a); Reg. 1.508-1(a)(2)(i)"),
         ("EX2", "amber" if f["actual_activities_within_narrative"] is True else _v(f["actual_activities_within_narrative"]),
-         "Activities stay inside the narrative given in Form 1023", "NOT TRACED, Q43"),
+         "Activities stay inside the narrative given in Form 1023", "NOT TRACED, SQ43"),
         ("EX3", "amber" if f["material_change_reported_on_990pf"] is True else _v(f["material_change_reported_on_990pf"]),
-         "Any material change from the narrative is reported", "NOT TRACED, Q43"),
+         "Any material change from the narrative is reported", "NOT TRACED, SQ43"),
     ]
-    return _pack(plan, checks, "Consequence of drifting from the narrative is NOT TRACED (Q43); EX2 and EX3 stay amber until it is.")
+    return _pack(plan, checks, "Consequence of drifting from the narrative is NOT TRACED (SQ43); EX2 and EX3 stay amber until it is.")
 
 
 def _pack(plan, checks, consequence):

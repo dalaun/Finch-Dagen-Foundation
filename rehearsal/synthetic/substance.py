@@ -70,12 +70,12 @@ def relevance(route: dict):
     """(applies, why). 7701(o)(1) runs only on a transaction to which the doctrine
     is relevant; (o)(5)(C) says relevance is judged as if (o) were never enacted,
     and Patel (2025) holds the question is separate from the two-part test.
-    The rehearsal settles it the cautious way (ASSUMPTION, Q45)."""
+    The rehearsal settles it the cautious way (ASSUMPTION, SQ45)."""
     if not route["federal_tax_benefit"]:
         return False, "no federal tax benefit claimed, so there is nothing for the doctrine to deny"
     if route["individual_business_or_income"] is False:
         return False, "an individual's personal transaction, outside a trade or business or income activity (7701(o)(5)(B))"
-    return True, "treated as relevant, the cautious reading (ASSUMPTION, Q45)"
+    return True, "treated as relevant, the cautious reading (ASSUMPTION, SQ45)"
 
 
 def run_route(route: dict, rates: dict, as_of=None) -> dict:
@@ -93,17 +93,17 @@ def run_route(route: dict, rates: dict, as_of=None) -> dict:
     declared = _d(purpose.get("declared_on")) if purpose else None
     ok1 = bool(purpose and purpose.get("text") and declared and (first is None or declared <= first))
     checks.append(("SB1", "pass" if ok1 else "fail",
-                   "Non-tax purpose written and dated before the first step", "IRC 7701(o)(1)(B); timing ASSUMPTION, Q46"))
+                   "Non-tax purpose written and dated before the first step", "IRC 7701(o)(1)(B); timing ASSUMPTION, SQ46"))
 
     # SB2 the step invariant: every step so far does something real apart from tax.
     # The doctrine tests the transaction, and (o)(5)(D) makes that include a series;
-    # holding each step too is stricter, never looser (ASSUMPTION, Q47).
+    # holding each step too is stricter, never looser (ASSUMPTION, SQ47).
     tax_only = [s for s in steps if s["effects"].get("tax") and not s["effects"].get("nontax")]
     lab2 = "Every step so far changes something real apart from tax (who owns, risks, controls or is owed what)"
     if tax_only:
         lab2 += f" (tax-only step(s): {', '.join(s['id'] for s in tax_only)}; first {tax_only[0]['date']})"
     checks.append(("SB2", "fail" if tax_only and applies else ("amber" if tax_only else "pass"), lab2,
-                   "IRC 7701(o)(1)(A), (o)(5)(D); per-step ASSUMPTION, Q47"))
+                   "IRC 7701(o)(1)(A), (o)(5)(D); per-step ASSUMPTION, SQ47"))
 
     # SB3 the series, collapsed: start to end, the economic position changes, and
     # the end result is not the founder paying his own living costs untaxed.

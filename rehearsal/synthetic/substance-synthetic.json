@@ -110,7 +110,7 @@
       "label": "Company says it houses and feeds the founder",
       "tool_test": "fail",
       "tool_note": "his own home isn't the employer's business premises",
-      "tool_trace": "IRC 119(a); packet/research/Q40.md (branch claude/project-thread-hpjad5) claim 1",
+      "tool_trace": "IRC 119(a); packet/research/SQ40.md (branch claude/project-thread-hpjad5) claim 1",
       "federal_tax_benefit": true,
       "individual_business_or_income": true,
       "declared_purpose": {
@@ -345,7 +345,7 @@
       "label": "One-participant 401(k) at the company",
       "tool_test": "pass",
       "tool_note": "exclusive benefit of employees",
-      "tool_trace": "IRC 401(a); packet/research/Q40.md (branch claude/project-thread-hpjad5) claim 5",
+      "tool_trace": "IRC 401(a); packet/research/SQ40.md (branch claude/project-thread-hpjad5) claim 5",
       "federal_tax_benefit": true,
       "individual_business_or_income": true,
       "declared_purpose": {
@@ -393,8 +393,8 @@
       "tool": "IRC 280A(g) (home rented under 15 days)",
       "label": "Company rents the founder's home for real board meetings, a few days a year, at fair rent",
       "tool_test": "amber",
-      "tool_note": "rent is left out of the founder's income if the home is rented under 15 days; the company's deduction is a separate 162 question (Q54); renting the space to the employer ends any home office claim for it (280A(c)(6))",
-      "tool_trace": "IRC 280A(g) (read 2026-11-26, counselstack and Justia 2017 text); 280A(c)(6) (register); Q54",
+      "tool_note": "rent is left out of the founder's income if the home is rented under 15 days; the company's deduction is a separate 162 question (SQ54); renting the space to the employer ends any home office claim for it (280A(c)(6))",
+      "tool_trace": "IRC 280A(g) (read 2026-11-26, counselstack and Justia 2017 text); 280A(c)(6) (register); SQ54",
       "federal_tax_benefit": true,
       "individual_business_or_income": true,
       "declared_purpose": {
@@ -457,8 +457,8 @@
       "tool": "IRC 1202 (qualified small business stock)",
       "label": "Founder holds Canon Management stock for the gain exclusion on a later sale",
       "tool_test": "amber",
-      "tool_note": "consulting and businesses whose main asset is an employee's skill are excluded (1202(e)(3)(A)); likely fails unless most of the business is software or products, with 80% of assets in that business (1202(e)(1)(A)) (Q55)",
-      "tool_trace": "IRC 1202(c)(1), (e)(1)(A), (e)(3)(A) (law.cornell.edu, read 2026-11-26); Q55",
+      "tool_note": "consulting and businesses whose main asset is an employee's skill are excluded (1202(e)(3)(A)); likely fails unless most of the business is software or products, with 80% of assets in that business (1202(e)(1)(A)) (SQ55)",
+      "tool_trace": "IRC 1202(c)(1), (e)(1)(A), (e)(3)(A) (law.cornell.edu, read 2026-11-26); SQ55",
       "federal_tax_benefit": true,
       "individual_business_or_income": true,
       "declared_purpose": {
@@ -507,7 +507,7 @@
       "label": "Family Trust's spendthrift clause",
       "tool_test": "pass",
       "tool_note": "bars both voluntary and involuntary transfers",
-      "tool_trace": "760 ILCS 3/502(a), (c); packet/research/Q40.md (branch claude/project-thread-hpjad5) claim 8",
+      "tool_trace": "760 ILCS 3/502(a), (c); packet/research/SQ40.md (branch claude/project-thread-hpjad5) claim 8",
       "federal_tax_benefit": false,
       "individual_business_or_income": true,
       "declared_purpose": {
@@ -546,7 +546,7 @@
       "label": "Family Trust names its law and where it's run",
       "tool_test": "pass",
       "tool_note": "terms naming the place of administration control",
-      "tool_trace": "760 ILCS 3/107(b), 108(a); packet/research/Q40.md (branch claude/project-thread-hpjad5) claim 10",
+      "tool_trace": "760 ILCS 3/107(b), 108(a); packet/research/SQ40.md (branch claude/project-thread-hpjad5) claim 10",
       "federal_tax_benefit": false,
       "individual_business_or_income": true,
       "declared_purpose": {
@@ -585,7 +585,7 @@
       "label": "Family Trust shows banks a certification, not the whole trust",
       "tool_test": "pass",
       "tool_note": "privacy from third parties; beneficiaries still told (813.1)",
-      "tool_trace": "760 ILCS 3/1013(a), (d), 813.1(b)(1); packet/research/Q40.md (branch claude/project-thread-hpjad5) claim 9",
+      "tool_trace": "760 ILCS 3/1013(a), (d), 813.1(b)(1); packet/research/SQ40.md (branch claude/project-thread-hpjad5) claim 9",
       "federal_tax_benefit": false,
       "individual_business_or_income": true,
       "declared_purpose": {
@@ -820,7 +820,7 @@
       "label": "Founder sells an asset to the trust at appraised value",
       "tool_test": "pass",
       "tool_note": "full consideration, so no gift",
-      "tool_trace": "IRC 2512(b); packet/research/Q40.md (branch claude/project-thread-hpjad5) claim 11",
+      "tool_trace": "IRC 2512(b); packet/research/SQ40.md (branch claude/project-thread-hpjad5) claim 11",
       "federal_tax_benefit": false,
       "individual_business_or_income": true,
       "declared_purpose": {

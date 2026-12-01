@@ -58,7 +58,7 @@ ATTRIB_1563 = {"spouse": "always", "child_under_21": "always", "parent": "over_5
 # 318(a)(1): spouse, children, grandchildren, parents (no grandparents).
 ATTRIB_318 = {"spouse", "child_under_21", "child_21_plus", "grandchild", "parent"}
 
-# ASSUMPTION (Q49): pay counts as market when it sits within this band of the
+# ASSUMPTION (SQ49): pay counts as market when it sits within this band of the
 # documented comparable. 1.162-7 caps pay at what is reasonable; the floor
 # keeps a family hire from being a disguised gift of labor.
 MARKET_BAND = (0.8, 1.1)
@@ -91,7 +91,7 @@ def hire_checks(h: dict, case: dict) -> list:
         arm = bool(h["real_work"]) and m > 0 and lo * m <= h["pay"] <= hi * m
         out.append(("HA1", "pass" if arm else "fail",
                     f"{h['id']}: market pay for real work ({h['pay']:,.0f} against {m:,.0f})",
-                    "IRC 162(a)(1); Reg. 1.162-7 (register B1, B3); band ASSUMPTION, Q49"))
+                    "IRC 162(a)(1); Reg. 1.162-7 (register B1, B3); band ASSUMPTION, SQ49"))
     p = h.get("purpose") or {}
     sub = bool(p.get("text")) and not h.get("unlock_only") and _d(p.get("declared_on")) is not None \
         and _d(p["declared_on"]) <= _d(h["start"])
@@ -111,8 +111,8 @@ def hire_checks(h: dict, case: dict) -> list:
     ok = indep and before and bool(b.get("comparables")) and bool(b.get("minutes"))
     out.append(("HA4", "pass" if ok else ("amber" if b.get("independence_unsettled") and before else "fail"),
                 f"{h['id']}: approved before the start by independent approvers, with comparables and minutes"
-                + (" (approver independence depends on who can remove them: Q48)" if b.get("independence_unsettled") else ""),
-                "declared-plan pattern (DECLARED-PLAN.md); evidence for 162, not a cure (Q48)"))
+                + (" (approver independence depends on who can remove them: SQ48)" if b.get("independence_unsettled") else ""),
+                "declared-plan pattern (DECLARED-PLAN.md); evidence for 162, not a cure (SQ48)"))
     return out
 
 
@@ -135,7 +135,7 @@ def family_office_checks(fo: dict) -> list:
         ("FO4", fo["services_beyond_an_investor"], "Services go beyond keeping records and collecting income (Higgins)"),
         ("FO5", fo["bona_fide_under_scrutiny"], "Bona fide under heightened scrutiny: clients can leave, no promise to keep the manager forever, independent approval"),
     ]
-    cite = "Lender Management, LLC v. Commissioner, T.C. Memo. 2017-246 (caption checked; holding and facts from secondary sources, Q51); Higgins, 312 U.S. 212 (register E1)"
+    cite = "Lender Management, LLC v. Commissioner, T.C. Memo. 2017-246 (caption checked; holding and facts from secondary sources, SQ51); Higgins, 312 U.S. 212 (register E1)"
     return [(cid, _v(val), lab, cite) for cid, val, lab in rows]
 
 
@@ -153,7 +153,7 @@ def run_case(case: dict, rates: dict) -> dict:
             owner_side_hires.append(h)        # attributed: counts with the owner, whatever else
         elif v["HA1"] == "pass" and v["HA2"] == "pass":
             counted.append(h)                 # a real, unrelated hire
-        # a hire failing HA1 or HA2 is disregarded (ASSUMPTION, Q50)
+        # a hire failing HA1 or HA2 is disregarded (ASSUMPTION, SQ50)
     own = case["owner_benefits"]
     tools = {}
     for t in ("127", "129", "125"):
@@ -191,7 +191,7 @@ def run_case(case: dict, rates: dict) -> dict:
     ai = case.get("ai") or {}
     if ai:
         checks.append(("AI0", "pass", f"AI agents ({ai.get('agents', 0)}) counted as employees: none; they change no owner test",
-                       "IRC 127(c)(2), 129(e)(3), 125(d)(1)(A) (employees are people); AI as a 162 cost: ASSUMPTION, Q52"))
+                       "IRC 127(c)(2), 129(e)(3), 125(d)(1)(A) (employees are people); AI as a 162 cost: ASSUMPTION, SQ52"))
     fo = case.get("family_office")
     if fo:
         checks += family_office_checks(fo)

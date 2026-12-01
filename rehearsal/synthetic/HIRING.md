@@ -1,6 +1,6 @@
 # Hiring to meet the owner limits
 
-[Back to the synthetic year](README.md) · [Substance](SUBSTANCE.md) · [Declared plans](DECLARED-PLAN.md) · [Counsel queue](counsel-queue.md)
+[Back to the synthetic year](README.md) · [Substance](SUBSTANCE.md) · [Declared plans](DECLARED-PLAN.md) · [Counsel queue](counsel-queue.md) · [Staged questions](counsel-staging.md)
 
 **SYNTHETIC.** Roles only, placeholder pay, uptake and rates. Design and education, not legal or tax advice.
 
@@ -16,10 +16,10 @@ Each hire has to pass all four. They are separate, and passing one never fixes a
 
 | Check | Test | Authority |
 |---|---|---|
-| HA1 Arm's length | Real work for the company, pay within 80% to 110% of market. Household work in the owner's home always fails | 162(a)(1) reasonable compensation; 262(a); Pub. 926; Topic 756; band ASSUMPTION, Q49 |
+| HA1 Arm's length | Real work for the company, pay within 80% to 110% of market. Household work in the owner's home always fails | 162(a)(1) reasonable compensation; 262(a); Pub. 926; Topic 756; band ASSUMPTION, SQ49 |
 | HA2 Substance | A purpose for the hire, written before the start, other than unlocking a benefit | 7701(o)(1)(B); SUBSTANCE.md SB1 |
 | HA3 Attribution | The hire isn't counted as the owner under 1563 (for 127 and 129) or 318 (for 125's key-employee test) | 1563(e)(5), (e)(6); 318(a)(1); 416(i)(1) |
-| HA4 Board | Approved before the start by approvers with no stake who aren't the owner's family, with market comparables and minutes | declared-plan pattern; independence ASSUMPTION, Q48 |
+| HA4 Board | Approved before the start by approvers with no stake who aren't the owner's family, with market comparables and minutes | declared-plan pattern; independence ASSUMPTION, SQ48 |
 
 Arm's length asks whether the deal is what strangers would agree to. Attribution asks who the law counts as the owner. A parent hired at exactly market pay passes arm's length and still fails attribution, because the law counts the parent as the owner. A stranger at twice market pay passes attribution and fails arm's length.
 
@@ -38,7 +38,7 @@ Arm's length asks whether the deal is what strangers would agree to. Attribution
 - **1563(e)(5):** spouse. **(e)(6)(A):** children under 21. **(e)(6)(B):** if the individual owns over 50%, also parents, grandparents, grandchildren and adult children. No siblings.
 - **318(a)(1):** spouse, children, grandchildren and parents. No siblings and no grandparents.
 - **Topic 756 and Pub. 926 (2026):** maids, butlers and similar workers in a private home are household employees. The household employer owes Social Security and Medicare once one worker is paid $3,000 or more in 2026, and FUTA once more than $1,000 is paid in a quarter, on Schedule H. Pub. 926 says "services performed as a private secretary, tutor, or librarian, even though performed in your home, aren't considered household work."
-- **Lender Management, LLC v. Commissioner, T.C. Memo. 2017-246** (Docket Nos. 25617-15, 25618-15, filed Dec. 13, 2017, Kerrigan, J.). The caption was read on Leagle; the opinion itself was behind a paywall. The facts and holding below come from The Tax Adviser (Aug. 2018), EY and Shearman summaries, not the opinion (Q51).
+- **Lender Management, LLC v. Commissioner, T.C. Memo. 2017-246** (Docket Nos. 25617-15, 25618-15, filed Dec. 13, 2017, Kerrigan, J.). The caption was read on Leagle; the opinion itself was behind a paywall. The facts and holding below come from The Tax Adviser (Aug. 2018), EY and Shearman summaries, not the opinion (SQ51).
 
 ## The cases
 
@@ -56,7 +56,7 @@ Run on 2026-11-26 with placeholder rates: 42.25% of wages avoided, 7.65% employe
 - **Family only:** the parent passes arm's length and fails attribution, so every dollar is on the owner's side.
 - **Unrelated staff:** 129 passes at 23% owner share (limit 25%), and the 55% average test passes by 42 dollars (4,167 against 4,125). That margin is thin. 125 passes at 17%. 127 needs about 67 employees taking courses for the owner's 5,250, so it isn't reachable.
 - **The brother:** siblings aren't attributed under either rule, so the brother counts as a real non-owner. One hire can't carry the limits: the owner could take at most 1,667 under 129.
-- **Unlock-only:** fails arm's length and substance, and the run disregards that hire in every limit (Q50).
+- **Unlock-only:** fails arm's length and substance, and the run disregards that hire in every limit (SQ50).
 - **Household staff:** see below.
 - **Family office:** FO1 to FO4 pass and FO5 stays amber. With only three staff it still fails 129 (33%) and 125 (28%).
 
@@ -78,7 +78,7 @@ All three self-tests run inside `rehearsal_run.py --selftest`, which the keyston
 
 ## Household staff
 
-A maid or butler serving the owner's home does personal work. The cost is a personal living expense (262(a)), not the company's. If the company pays them, the payment is to the owner, as pay or a dividend (ASSUMPTION, Q53), and not a deduction. The owner is their household employer and files Schedule H. They don't count toward 127, 129 or 125, and the run gives them HA1 fail whatever the board record says.
+A maid or butler serving the owner's home does personal work. The cost is a personal living expense (262(a)), not the company's. If the company pays them, the payment is to the owner, as pay or a dividend (ASSUMPTION, SQ53), and not a deduction. The owner is their household employer and files Schedule H. They don't count toward 127, 129 or 125, and the run gives them HA1 fail whatever the board record says.
 
 The exception is real company work done in the home. Pub. 926 says a private secretary isn't household work. A person who does the company's administrative work is the company's employee for that work, wherever they sit, and is tested like any other hire.
 
@@ -94,13 +94,13 @@ Mapped onto the stack, Canon Management would manage the trusts' and Foundation'
 | FO2 | Paid for services, only when results come | Fee or profits interest on results, not a return on its own capital |
 | FO3 | Real salaried staff | Three staff at market pay |
 | FO4 | More than an investor keeping records (Higgins) | Research, allocation, monitoring |
-| FO5 | Bona fide under heightened scrutiny | **Amber.** The founder would be trustee of the client trusts and owner of the manager, so an independent co-trustee approves the management agreement (Q51) |
+| FO5 | Bona fide under heightened scrutiny | **Amber.** The founder would be trustee of the client trusts and owner of the manager, so an independent co-trustee approves the management agreement (SQ51) |
 
 Lender is a trade-or-business case. It doesn't touch attribution or the owner limits, so the family office case still needs unrelated staff to pass 129 and 125. A manager that only runs the owner's own portfolio is Higgins, not Lender, and fails FO1 (self-test). A Foundation paying a disqualified manager is also a 4941 question, and Lender doesn't answer it.
 
 ## AI agents
 
-AI agents are never employees. They aren't in the headcount and change no owner test. A thousand agents still don't unlock 127 (self-test). The run treats them only as a deductible business cost (ASSUMPTION, Q52) that raises what each real hire produces.
+AI agents are never employees. They aren't in the headcount and change no owner test. A thousand agents still don't unlock 127 (self-test). The run treats them only as a deductible business cost (ASSUMPTION, SQ52) that raises what each real hire produces.
 
 That moves the hiring break-even in one way: each real hire has to bring in less to earn its pay. With a placeholder 30% lift at 3,000 per hire in tools, the six-person case goes from 53,287 needed per hire to 43,298. The number of hires the limits need doesn't change.
 
