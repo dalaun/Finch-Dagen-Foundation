@@ -132,15 +132,56 @@ def script(run: str) -> str:
     return norm(" ".join(ln for ln in run.splitlines() if not ln.strip().startswith("#")))
 
 
+def gh_glob(pat: str) -> re.Pattern:
+    """A GitHub path-filter pattern as a regex: '**' crosses folders, '*' and '?' do not."""
+    out, i = "", 0
+    while i < len(pat):
+        c = pat[i]
+        if pat.startswith("**/", i):
+            out, i = out + "(?:.*/)?", i + 3
+        elif pat.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif c == "*":
+            out, i = out + "[^/]*", i + 1
+        elif c == "?":
+            out, i = out + "[^/]", i + 1
+        elif c == "[":
+            j = pat.find("]", i)
+            if j < 0:
+                raise ValueError(f"unsupported pattern {pat!r}")
+            out, i = out + pat[i:j + 1], j + 1
+        elif c in "+":
+            raise ValueError(f"unsupported pattern {pat!r}")
+        else:
+            out, i = out + re.escape(c), i + 1
+    return re.compile(out + r"\Z")
+
+
+def filter_takes(filt: dict, src: str) -> bool:
+    """Does a pull request touching src run this workflow, by GitHub's rules? 'paths' is read in
+    order, a later '!pattern' taking back an earlier match; 'paths-ignore' starts from every file."""
+    if "paths" in filt:
+        took = False
+        for p in filt.get("paths") or []:
+            neg = str(p).startswith("!")
+            if gh_glob(str(p)[1:] if neg else str(p)).match(src):
+                took = not neg
+        return took
+    if "paths-ignore" in filt:
+        return not any(gh_glob(str(p)).match(src) for p in filt.get("paths-ignore") or [])
+    return True
+
+
 def step_runs(wf: dict, cmd: str, sources: list[str] | None) -> tuple[bool, str]:
     """Does a step of this workflow really run cmd on every pull request that touches sources?"""
     why = "no step's run script holds it"
     filt = wf.get("_pr") or {}
     if "paths" in filt or "paths-ignore" in filt:
-        pats, ign = filt.get("paths") or [], filt.get("paths-ignore") or []
-        if sources is None or not sources or not all(
-                any(fnmatch.fnmatch(src, p) or src == p for p in pats) and
-                not any(fnmatch.fnmatch(src, p) for p in ign) for src in sources):
+        try:
+            covered = bool(sources) and all(filter_takes(filt, src) for src in sources)
+        except ValueError as e:  # a pattern this guard cannot read: cannot prove it, so red
+            return False, f"its path filter has a pattern the guard cannot read ({e})"
+        if not covered:
             return False, "its workflow has a path filter that does not cover every source file of the check"
     for jname, job in (wf.get("jobs") or {}).items():
         for st in (job or {}).get("steps") or []:
@@ -149,6 +190,8 @@ def step_runs(wf: dict, cmd: str, sources: list[str] | None) -> tuple[bool, str]
                 continue
             if job.get("if") is not None and str(job["if"]).strip() not in ALWAYS_IF:
                 why = f"job {jname} has 'if: {job['if']}', so it may not run"
+            elif job.get("continue-on-error") not in (None, False):
+                why = f"job {jname} has continue-on-error, so red would not count"
             elif st.get("if") is not None and str(st["if"]).strip() not in ALWAYS_IF:
                 why = f"its step in job {jname} has 'if: {st['if']}', so it may not run"
             elif st.get("continue-on-error") not in (None, False):
@@ -158,12 +201,14 @@ def step_runs(wf: dict, cmd: str, sources: list[str] | None) -> tuple[bool, str]
     return False, why
 
 
-def wired(check: dict, runs: dict, by_id: dict) -> tuple[bool, str]:
+def wired(check: dict, runs: dict, by_id: dict, more: tuple = ()) -> tuple[bool, str]:
+    """more: the sources of the checks run through this one. A pull request touching any of them
+    must also run this check's step, or the check run through it is skipped."""
     if "wired_via" in check:
         via = by_id.get(check["wired_via"])
         if not via:
             return False, f"wired_via names unknown check {check['wired_via']!r}"
-        ok, where = wired(via, runs, by_id)
+        ok, where = wired(via, runs, by_id, more + tuple(check.get("source", [])))
         return ok, (f"through {via['id']} ({where})" if ok else f"through {via['id']}: {where}")
     if "_error" in runs:
         return False, runs["_error"]["why"]
@@ -173,7 +218,7 @@ def wired(check: dict, runs: dict, by_id: dict) -> tuple[bool, str]:
         if "_bad" in wf:
             whys.append(f"{f} is not valid YAML")
             continue
-        ok, why = step_runs(wf, cmd, check.get("source", []))
+        ok, why = step_runs(wf, cmd, list(check.get("source", [])) + list(more))
         if ok:
             return True, f"{f} {why}"
         if why != "no step's run script holds it":
@@ -531,12 +576,21 @@ def selftest() -> int:
                 ("the job has an 'if:' that may skip it: NOT WIRED",
                  wf.replace("  a:\n    steps:", "  a:\n    if: github.actor == 'x'\n    steps:")),
                 ("a path filter that misses the check's source: NOT WIRED",
-                 wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['docs/**']\n"))):
+                 wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['docs/**']\n")),
+                ("a path filter whose later '!pattern' takes the source back out: NOT WIRED",
+                 wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['**', '!check_*.py']\n")),
+                ("a paths-ignore that ignores the check's source: NOT WIRED",
+                 wf.replace("  pull_request:\n", "  pull_request:\n    paths-ignore: ['check_limit.py']\n")),
+                ("the job has continue-on-error: NOT WIRED",
+                 wf.replace("  a:\n    steps:", "  a:\n    continue-on-error: true\n    steps:"))):
             (repo / ".github/workflows/ci.yml").write_text(text)
             case(label, base, True, "NOT WIRED")
         (repo / ".github/workflows/ci.yml").write_text(
             wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['check_*.py', 'data.txt', '.github/**']\n"))
         case("a path filter that covers every source file: wired, green", base, False)
+        (repo / ".github/workflows/ci.yml").write_text(
+            wf.replace("  pull_request:\n", "  pull_request:\n    paths-ignore: ['docs/**']\n"))
+        case("a paths-ignore that leaves the sources in: wired, green", base, False)
         (repo / ".github/workflows/guard.yml").unlink()
         (repo / ".github/workflows/ci.yml").write_text(wf)
         parent = {"id": "all", "source": ["run_all.py"], "run": "python3 run_all.py",
@@ -549,6 +603,14 @@ def selftest() -> int:
              {**base, "exempt": exempt2, "checks": [parent, {**child, "wired_proof": "hiring check"}]}, True, "NOT WIRED")
         case("wired_via whose parent prints an ok line naming it: green",
              {**base, "exempt": exempt2, "checks": [parent, {**child, "wired_proof": "limit check"}]}, False)
+        (repo / ".github/workflows/guard.yml").write_text(
+            "on: [pull_request]\njobs:\n  g:\n    steps:\n      - run: python3 .github/mutation/mutation_guard.py\n")
+        (repo / ".github/workflows/ci.yml").write_text(
+            wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['run_all.py', 'data.txt']\n"))
+        case("wired_via whose parent's path filter misses the child's source: NOT WIRED",
+             {**base, "exempt": exempt2, "checks": [parent, {**child, "wired_proof": "limit check"}]}, True, "NOT WIRED")
+        (repo / ".github/workflows/guard.yml").unlink()
+        (repo / ".github/workflows/ci.yml").write_text(wf)
         later = {"id": "later", "source": ["check_later.py"], "requires": ["check_later.py"],
                  "run": "python3 check_later.py", "mutants": [{"id": "m", "why": "x", "file": "data.txt", "write": "1\n"}]}
         case("a check whose file has not landed, with no 'pending' note: CONFIG (missing is red)",

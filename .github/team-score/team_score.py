@@ -34,7 +34,7 @@ cannot measure is red, with or without an OK.
 
   python3 .github/team-score/team_score.py --before MAIN_DIR --after PR_DIR [--override-body FILE]
   python3 .github/team-score/team_score.py --siblings --before MAIN_DIR --after PR_DIR --pr N --repo OWNER/NAME
-  python3 .github/team-score/team_score.py --label-ok --labeler WHO --labeled-at T --owner WHO --pushed-at T
+  python3 .github/team-score/team_score.py --label-ok --labeler WHO --labeled-at T --owner WHO --pushed-at T [--moved-at T]
   python3 .github/team-score/team_score.py --selftest
 """
 
@@ -144,12 +144,23 @@ def known_bad(tree: Path) -> dict:
     return out
 
 
+NUMBER = re.compile(r"(?<![A-Za-z_])\d+(?:\.\d+)?(?![A-Za-z_\d])")
+
+
 def cases(code: int, text: str) -> set:
-    """The passing cases of one self-test run, by their own lines (digits ignored, so a count
-    in a message does not read as a new case). A red run passes no case."""
+    """The passing cases of one self-test run, by their own lines. A bare number in a message
+    (a count, a total) is ignored so it does not read as a new case; a name with a number in it
+    (SK1, Q36, PK2) is kept. Two lines that read the same are two cases, not one.
+    A red run passes no case."""
     if code:
         return set()
-    found = {re.sub(r"\d+", "#", " ".join(ln.split()[1:])) for ln in text.splitlines() if OK_LINE.match(ln)}
+    seen: dict[str, int] = {}
+    found = set()
+    for ln in text.splitlines():
+        if OK_LINE.match(ln):
+            key = NUMBER.sub("#", " ".join(ln.split()[1:]))
+            seen[key] = seen.get(key, 0) + 1
+            found.add(key if seen[key] == 1 else f"{key} (copy {seen[key]})")
     return found or {"(green, prints no cases)"}
 
 
@@ -284,9 +295,14 @@ def siblings(main: Path, tree: Path, repo: str, pr: int) -> list[str]:
     return clashes(questions(read(main)), questions(read(tree)), others)
 
 
-def label_ok(labeler: str, labeled_at: str, owner: str, pushed_at: str) -> tuple[bool, str]:
+def label_ok(labeler: str, labeled_at: str, owner: str, pushed_at: str, moved_at: str = "") -> tuple[bool, str]:
     """The owner's drop-OK label counts only when the owner put it on after the latest push.
+    pushed_at: when the first workflow run for the head commit was created (a new commit).
+    moved_at: the latest force-push or branch restore (an older commit made head again, which
+    reuses that commit's old run time). The latest of the two is the latest push.
     Times are GitHub's own ISO times (2026-12-01T09:00:00Z), compared as times."""
+    if pushed_at and moved_at and moved_at > pushed_at:
+        pushed_at = moved_at
     if not labeler or not labeled_at:
         return False, "no labeled event found for the label"
     if labeler != owner:
@@ -318,6 +334,8 @@ def workflow_problems(path: Path) -> list[str]:
     text = json.dumps(owner)
     if "--label-ok" not in text or "head_sha" not in text:
         probs.append("owner-ok does not check the label against the latest push time")
+    if "head_ref_force_pushed" not in text or "--moved-at" not in text:
+        probs.append("owner-ok does not count a force-push back to an older commit as a push")
     return probs
 
 
@@ -392,6 +410,12 @@ def selftest() -> int:
     check(not drops(st, {"selftest s": cases(0, "ok    limit holds\nok    a 30-day window\n")}),
           "a number changing inside a case's line is not a new case")
     check(cases(1, "ok    x\n") == set(), "a red self-test passes no case")
+    sk = {"selftest s": cases(0, "ok    SK1 renamed: same verdicts\nok    SK3 renamed: same verdicts\n")}
+    check(not verdict(sk, {"selftest s": cases(0, "ok    SK3 renamed: same verdicts\n")}, None)[0],
+          "two cases that differ only in their name's number (SK1, SK3): dropping one is red")
+    twin = {"selftest s": cases(0, "ok    same line\nok    same line\n")}
+    check(not verdict(twin, {"selftest s": cases(0, "ok    same line\n")}, None)[0],
+          "two cases with the very same line: dropping one is red")
 
     main_q = {1: "Old", 2: "Old two"}
     check(bool(clashes(main_q, {**main_q, 38: "Rent"}, {114: {38: "Hiring"}})),
@@ -406,6 +430,10 @@ def selftest() -> int:
           "owner's label from before the latest push (a cancelled run left it on): does not count")
     check(not label_ok("bot", "2026-12-01T09:05:00Z", "dalaun", t0)[0], "a label someone else put on: does not count")
     check(not label_ok("dalaun", "2026-12-01T09:05:00Z", "dalaun", "")[0], "push time unknown: does not count")
+    check(not label_ok("dalaun", "2026-12-01T09:05:00Z", "dalaun", t0, "2026-12-01T09:10:00Z")[0],
+          "a force-push back to an older commit after the label: does not count")
+    check(label_ok("dalaun", "2026-12-01T09:05:00Z", "dalaun", t0, "2026-12-01T08:00:00Z")[0],
+          "a force-push before the label and the push: the label still counts")
     probs = workflow_problems(WORKFLOW)
     check(not probs, "the gate's own workflow fails closed" + (f": {probs}" if probs else ""))
 
@@ -458,11 +486,12 @@ def main() -> int:
     ap.add_argument("--labeled-at", default="")
     ap.add_argument("--owner", default="")
     ap.add_argument("--pushed-at", default="")
+    ap.add_argument("--moved-at", default="", help="latest force-push or branch restore, if any")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
     if a.label_ok:
-        ok, why = label_ok(a.labeler, a.labeled_at, a.owner, a.pushed_at)
+        ok, why = label_ok(a.labeler, a.labeled_at, a.owner, a.pushed_at, a.moved_at)
         print(why)
         print(f"ok={'true' if ok else 'false'}")
         return 0

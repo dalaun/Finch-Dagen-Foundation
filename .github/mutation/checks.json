@@ -632,6 +632,27 @@
    "run": "python3 .github/mutation/mutation_guard.py --selftest",
    "mutants": [
     {
+     "id": "negated-path-ignored",
+     "why": "a later '!pattern' in a path filter takes a file back out, as GitHub reads it",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "took = not neg",
+     "replace": "took = True"
+    },
+    {
+     "id": "job-continue-on-error-ignored",
+     "why": "a job with continue-on-error lets a red check pass",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif job.get(\"continue-on-error\") not in (None, False):",
+     "replace": "elif False:"
+    },
+    {
+     "id": "child-sources-dropped",
+     "why": "a check run through another needs its own sources inside the other's path filter",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "list(check.get(\"source\", [])) + list(more)",
+     "replace": "list(check.get(\"source\", []))"
+    },
+    {
      "id": "step-if-ignored",
      "why": "a step with an 'if:' that may skip it is not proof the check runs",
      "file": ".github/mutation/mutation_guard.py",
@@ -676,6 +697,27 @@
    "run": "python3 .github/team-score/team_score.py --selftest",
    "timeout": 900,
    "mutants": [
+    {
+     "id": "name-numbers-merged",
+     "why": "SK1 and SK3 are two cases; a number inside a case's name is kept",
+     "file": ".github/team-score/team_score.py",
+     "find": "NUMBER = re.compile(r\"(?<![A-Za-z_])\\d+(?:\\.\\d+)?(?![A-Za-z_\\d])\")",
+     "replace": "NUMBER = re.compile(r\"\\d+\")"
+    },
+    {
+     "id": "same-line-cases-merged",
+     "why": "two cases that print the same line are two cases, so dropping one is a drop",
+     "file": ".github/team-score/team_score.py",
+     "find": "found.add(key if seen[key] == 1 else f\"{key} (copy {seen[key]})\")",
+     "replace": "found.add(key)"
+    },
+    {
+     "id": "force-push-ignored",
+     "why": "a force-push back to an older commit after the label is a new push, so the label no longer counts",
+     "file": ".github/team-score/team_score.py",
+     "find": "    if pushed_at and moved_at and moved_at > pushed_at:\n        pushed_at = moved_at",
+     "replace": "    moved_at = moved_at"
+    },
     {
      "id": "stale-label-honored",
      "why": "the owner's label counts only when it was put on after the latest push",

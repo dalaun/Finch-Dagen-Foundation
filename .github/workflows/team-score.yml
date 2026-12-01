@@ -59,13 +59,16 @@ jobs:
               gh api -X DELETE "repos/$REPO/issues/$PR/labels/$LABEL" >/dev/null
               echo "New push: took off $LABEL. The owner's OK covered the earlier commit only."
             else
-              last=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
-                --jq ".[] | select(.event == \"labeled\" and .label.name == \"$LABEL\") | \"\(.actor.login) \(.created_at)\"" | tail -1)
+              events=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
+                --jq '.[] | [.event, (.label.name // "-"), (.actor.login // "-"), .created_at] | @tsv')
+              last=$(printf '%s\n' "$events" | awk -F'\t' -v L="$LABEL" '$1 == "labeled" && $2 == L {print $3 " " $4}' | tail -1)
+              # A force-push or restore can make an older commit head again; that counts as a push too.
+              moved=$(printf '%s\n' "$events" | awk -F'\t' '$1 == "head_ref_force_pushed" || $1 == "head_ref_restored" {t = $4} END {print t}')
               # The latest push's time is GitHub's own: when the first workflow run for that commit was created.
               pushed=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=100" \
                 --jq '[.workflow_runs[].created_at] | min // ""')
               out=$(python3 .github/team-score/team_score.py --label-ok --owner "$OWNER" \
-                --labeler "${last%% *}" --labeled-at "${last#* }" --pushed-at "$pushed")
+                --labeler "${last%% *}" --labeled-at "${last#* }" --pushed-at "$pushed" --moved-at "$moved")
               echo "$out"
               ok=$(printf '%s\n' "$out" | sed -n 's/^ok=//p')
             fi
