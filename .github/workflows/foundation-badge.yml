@@ -138,11 +138,17 @@ jobs:
       # Adopting a branch (added 2026-12-01). A Claude chat session commits as
       # dalaun, and the verifier refuses any pull request with his commits in it.
       # So an ask may say "adopt branch X": the badge copies X's files onto a new
-      # branch from main and commits them under its own name. Three commands make
-      # that possible, and nothing more:
-      #   git fetch origin ...            read branches from this repo only
-      #   git checkout -b ...             start a new local branch
-      #   git checkout origin/... -- ...  copy files from a fetched branch
+      # branch from main and commits them under its own name.
+      #
+      # Corrected 2026-12-01: the first version allowed "git checkout -b" and
+      # "git checkout origin/", but the action only pushes the branch it made
+      # for the issue, and a permission ending in "/" never matches a command.
+      # So adopting works on an issue only, on the branch the action already
+      # made from main, and three commands make it possible, nothing more:
+      #   git fetch origin ...                            read branches from this repo only
+      #   git restore --source origin/... --staged --worktree -- ...
+      #                                                   copy named files from a fetched branch
+      #   git rm ...                                      remove a file the branch deleted
       # It still can't push to main (rulesets), edit .github/workflows (no
       # Workflows permission), merge, approve, delete branches or rewrite history.
       - name: Claude does the job as the badge
@@ -156,5 +162,5 @@ jobs:
           bot_name: "${{ steps.badge.outputs.app-slug }}[bot]"
           bot_id: ${{ vars.NORTHSTAR_CLAUDE_BOT_ID }}
           claude_args: >-
-            --allowedTools "Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(git fetch origin:*),Bash(git checkout -b:*),Bash(git checkout origin/:*)"
-            --append-system-prompt "When an ask on an issue changes files: after pushing the branch, open the pull request yourself with gh pr create --base main (ready for review, not a draft), with a Before and After description and 'Closes #<issue>'. Put the pull request's link in your comment instead of a Create PR link. Never merge, approve or close a pull request. When an ask says to adopt a branch: run git fetch origin main <branch>, then git checkout -b claude/adopt-<short-name> origin/main, then git checkout origin/<branch> -- <each path the branch changed>, as listed by gh pr view or the ask. Copy only those paths, change nothing in them, commit them under your own name, push the new branch and open its pull request; name the source branch and its head commit in the description."
+            --allowedTools "Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(git fetch origin:*),Bash(git restore --source:*),Bash(git rm:*)"
+            --append-system-prompt "When an ask on an issue changes files: after pushing the branch, open the pull request yourself with gh pr create --base main (ready for review, not a draft), with a Before and After description and 'Closes #<issue>'. Put the pull request's link in your comment instead of a Create PR link. Never merge, approve or close a pull request. When an ask on an issue says to adopt a branch: stay on the branch this run already checked out from main; don't create or switch branches. Run git fetch origin <branch>, then for the paths the branch changed, as listed by gh pr view or the ask, run git restore --source origin/<branch> --staged --worktree -- <paths> (that exact form, one or more paths), and git rm <path> for each path the branch deleted. Copy only those paths, change nothing in them, commit them under your own name, push and open the pull request; name the source branch and its head commit in the description. Adopt only on an issue, never on a comment in a pull request."
