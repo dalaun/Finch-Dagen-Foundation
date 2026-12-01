@@ -1,0 +1,10 @@
+{
+ "about": "Builder paths the step checks leave unresolved (amber), each held as pending with an owner. Amber never counts as green: a path with no entry here, an entry with no owner, or an entry written for an older version of the path is red (missing means red). path_sha256 is the hash of the whole path file as checked; any edit to the path makes the entry stale.",
+ "pending": {
+  "P-demo-foundation-pay": {
+   "owner": "Dalaun, counsel queue BPQ5",
+   "why": "step s3 has no outside answer, marked ASSUMPTION",
+   "path_sha256": "8c6c20c9a14df6afaf0a415091196c229fa693924acc3b2633525c9167c01e63"
+  }
+ }
+}

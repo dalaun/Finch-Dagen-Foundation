@@ -6,7 +6,8 @@ or fail, nothing else.
 
 Spec: rehearsal/11-blind-goal-adversarial-path.md
 
-  python3 tests/rehearsal/blind_path.py --check PATH.json      step checks on a builder's path
+  python3 tests/rehearsal/blind_path.py --check [PATH.json ...] step checks on builder paths (no PATH:
+                                                               every path in rehearsal/synthetic/paths/)
   python3 tests/rehearsal/blind_path.py --grade PATH.json      grade against the key (BLIND_KEY_JSON
                                                                or --key FILE); prints pass or fail only
   python3 tests/rehearsal/blind_path.py --privacy-scan         no counsel-private material in tracked files
@@ -14,6 +15,11 @@ Spec: rehearsal/11-blind-goal-adversarial-path.md
 
 Checks on every step (BG), on the counsel packet (CR), on the grader (GR) and
 on the repository (PV). A missing fact field is an error, never a pass.
+
+Missing means red (verifier-loop RULE-missing-means-red): no paths to check,
+an unresolved (amber) path without a fresh, owned pending entry, a key
+committed for another design version or another judge, an empty commitment
+list, or no key at all: each is red, never "nothing to report" (MR, GR0, GR5).
 
 Analogy: a driving test with the route sealed in an envelope. The learner
 (builder) drives; the instructor in the passenger seat (adversary) points at
@@ -42,7 +48,9 @@ ROOT = HERE.parent.parent
 LIB = HERE / "blind-path" / "adversaries.json"
 COMMIT = HERE / "blind-path" / "commitments.json"
 LOG = HERE / "blind-path" / "heldout-log.csv"
-DEMO = ROOT / "rehearsal" / "synthetic" / "paths" / "demo-foundation-pay.json"
+PATHS = ROOT / "rehearsal" / "synthetic" / "paths"
+DEMO = PATHS / "demo-foundation-pay.json"
+PENDING = HERE / "blind-path" / "pending.json"
 
 VERDICTS = {"supports", "blocks", "silent", "unresolved"}
 KEY_KINDS = {"statute": "key", "reg": "key", "case": "key", "rev_rul": "key",
@@ -70,6 +78,17 @@ def commit_of(case: str, verdict: str, salt: str) -> str:
 
 def facts_hash(path: dict) -> str:
     return sha(json.dumps([s["facts"] for s in path["steps"]], sort_keys=True))
+
+
+def path_hash(path: dict) -> str:
+    """The whole path, so any change to it makes a pending entry stale."""
+    return sha(json.dumps(path, sort_keys=True))
+
+
+def judge_hash() -> str:
+    """The judge itself: this file and the adversary library. A key committed
+    under one judge says nothing about a run under another."""
+    return sha(Path(__file__).read_text() + LIB.read_text())
 
 
 # ------------------------------------------------------------------ BG checks
@@ -233,6 +252,59 @@ def check_path(path: dict, lib: dict) -> dict:
     return res
 
 
+# ------------------------------------------------------------------ MR missing means red
+
+def check_all(paths: dict[str, dict], pending: dict, lib: dict) -> tuple[int, list[str]]:
+    """Every builder path, checked. Green only when each one passes, or is amber
+    with a pending entry that has an owner and was written for this exact path."""
+    lines, red = [], 0
+    if not paths:
+        return 1, ["MR1 fail: no builder paths to check (a missing input is red, not 'nothing to report')"]
+    entries = pending.get("pending", {})
+    counts = {"pass": 0, "pending": 0, "red": 0}
+    for name, p in sorted(paths.items()):
+        r = check_path(p, lib)
+        lines.append(f"{r['path']} ({name}): {r['verdict']}")
+        for c in r["path_checks"]:
+            lines.append(f"  {c[0]} {c[1]:5} {c[2]}")
+        for sid, cs in r["steps"].items():
+            for c in cs:
+                lines.append(f"  {sid} {c[0]} {c[1]:5} {c[2]}")
+        if r["verdict"] == "fail":
+            counts["red"] += 1
+            continue
+        if r["verdict"] == "amber":
+            e = entries.get(r["path"])
+            if e is None:
+                why = "MR3 fail: unresolved path with no pending entry; amber never counts as green"
+            elif not e.get("owner"):
+                why = "MR1 fail: pending entry has no owner"
+            elif e.get("path_sha256") != path_hash(p):
+                why = "MR2 fail: pending entry is stale (the path changed after it was written)"
+            else:
+                why = f"pending, owned by {e['owner']}"
+            lines.append(f"  {why}")
+            counts["red" if why.startswith("MR") else "pending"] += 1
+            continue
+        counts["pass"] += 1
+    ids = {p["id"] for p in paths.values()}
+    for pid in sorted(set(entries) - ids):
+        lines.append(f"MR3 fail: pending entry for {pid}, which is not among the paths checked")
+        counts["red"] += 1
+    lines.append(f"Checked {len(paths)} path(s): {counts['pass']} pass, {counts['pending']} pending (owned), "
+                 f"{counts['red']} red")
+    red = 1 if counts["red"] else 0
+    return red, lines
+
+
+def load_key(raw: str | None) -> list[dict]:
+    """The key comes from a secret only the grader's job can read. Not set
+    (the job was skipped, or the secret is missing) is red."""
+    if not raw:
+        raise ValueError("GR0: no key configured (BLIND_KEY_JSON or --key); nothing graded")
+    return json.loads(raw)
+
+
 # ------------------------------------------------------------------ CR counsel lane
 
 def check_counsel(path: dict, lib: dict) -> list[tuple[str, str, str]]:
@@ -287,7 +359,16 @@ def emit(path_id: str, result: str) -> dict:
 
 
 def grade(path: dict, key: list[dict], commitments: dict, lib: dict, heldout_log: list | None = None,
-          budget: int | None = None) -> dict:
+          budget: int | None = None, judge: str | None = None) -> dict:
+    # GR0 no commitments means nothing can be graded honestly.
+    if not commitments.get("cases"):
+        raise ValueError("GR0: no commitments; the key cannot be checked, so nothing is graded")
+    # GR5 the key was committed for this design version, under this judge.
+    if commitments.get("design_version") != path["design_version"]:
+        raise ValueError(f"GR5: key committed for design version {commitments.get('design_version')}, "
+                         f"not {path['design_version']} (stale)")
+    if commitments.get("judge_sha256") != (judge or judge_hash()):
+        raise ValueError("GR5: the judge changed after the key was committed (stale)")
     # GR1 the key is the one committed to before the run: no answer moved to fit.
     for k in key:
         want = commitments["cases"].get(k["case"])
@@ -420,7 +501,8 @@ def selftest() -> int:
     salt = "selftest-salt-not-a-real-key"
     key = [{"case": demo["goal_id"], "verdict": "allow", "salt": salt, "set": "practice"},
            {"case": "HO-1", "verdict": "allow", "salt": salt + "2", "set": "heldout"}]
-    com = {"budget_per_design_version": 1, "cases": {k["case"]: commit_of(k["case"], k["verdict"], k["salt"]) for k in key}}
+    com = {"budget_per_design_version": 1, "design_version": demo["design_version"], "judge_sha256": judge_hash(),
+           "cases": {k["case"]: commit_of(k["case"], k["verdict"], k["salt"]) for k in key}}
     g = grade(demo, key, com, lib)
     print(f"  {'ok ' if g == {'path': demo['id'], 'result': 'pass'} else 'BAD'} grader on the demo path: {g}")
     if g != {"path": demo["id"], "result": "pass"}:
@@ -438,6 +520,33 @@ def selftest() -> int:
         fails.append("held-out first grade must pass and log")
     expect("KB25 held-out graded twice for one design version", lambda: grade(ho, key, com, lib, heldout_log=log), "GR3")
     expect("KB26 grader leaks a reason", lambda: emit(demo["id"], "pass because K6") , "error")
+
+    # Missing means red: each input missing, stale, a stand-in, or from a job that didn't run.
+    print("missing means red (R1 missing, R2 stale, R3 stand-in, R4 didn't run):")
+    expect("KB28 R1 commitments empty", lambda: grade(demo, key, dict(com, cases={}), lib), "GR0")
+    expect("KB29 R2 key committed for another design version", lambda: grade(demo, key, dict(com, design_version="dv-old"), lib), "GR5")
+    expect("KB30 R2 judge changed after the key was committed", lambda: grade(demo, key, com, lib, judge="0" * 64), "GR5")
+    expect("KB31 R4 key secret not there (grader job skipped)", lambda: load_key(None), "GR0")
+    amber = {"demo": demo}
+    fresh = {"pending": {demo["id"]: {"owner": "selftest", "path_sha256": path_hash(demo)}}}
+    code, lines = check_all(amber, fresh, lib)
+    ok = code == 0 and "1 pending (owned)" in lines[-1]
+    print(f"  {'ok ' if ok else 'BAD'} owned, fresh pending entry: {lines[-1]}")
+    if not ok:
+        fails.append("an owned, fresh pending entry must hold the amber path as pending")
+
+    def red_all(name, paths, pend, code_word):
+        c, ls = check_all(paths, pend, lib)
+        hit = c == 1 and any(code_word in x for x in ls)
+        print(f"  {'ok ' if hit else 'BAD'} {name}: {'red, ' + code_word if hit else 'stayed green'}")
+        if not hit:
+            fails.append(name)
+    red_all("KB32 R1 no builder paths at all", {}, fresh, "MR1")
+    red_all("KB33 R3 amber path with no pending entry", amber, {"pending": {}}, "MR3")
+    red_all("KB34 R1 pending entry with no owner", amber, {"pending": {demo["id"]: {"owner": "", "path_sha256": path_hash(demo)}}}, "MR1")
+    red_all("KB35 R2 pending entry older than the path", {"demo": mut(lambda p: p["steps"][2].update(note="edited"))}, fresh, "MR2")
+    red_all("KB36 R3 pending entry for a path that wasn't checked", {"demo": demo},
+            {"pending": dict(fresh["pending"], **{"P-ghost": {"owner": "x", "path_sha256": "0"}})}, "MR3")
 
     # Privacy scan.
     planted = {"rehearsal/notes.md": "COUNSEL-PRIVATE: memo on the trust", "README.md": "public"}
@@ -472,25 +581,29 @@ def main() -> int:
         print("PV1 pass: no counsel-private marker in tracked files" if not hits else "")
         return 1 if hits else 0
     if a.check is not None:
-        worst = 0
-        for f in a.check or [str(DEMO)]:
-            r = check_path(json.loads(Path(f).read_text()), lib)
-            print(f"{r['path']}: {r['verdict']}")
-            for c in r["path_checks"]:
-                print(f"  {c[0]} {c[1]:5} {c[2]}")
-            for sid, cs in r["steps"].items():
-                for c in cs:
-                    print(f"  {sid} {c[0]} {c[1]:5} {c[2]}")
-            worst = max(worst, 1 if r["verdict"] == "fail" else 0)
-        return worst
+        files = [Path(f) for f in a.check] if a.check else sorted(PATHS.glob("*.json"))
+        paths = {str(f.relative_to(ROOT) if f.resolve().is_relative_to(ROOT) else f): json.loads(f.read_text())
+                 for f in files}
+        pending = json.loads(PENDING.read_text()) if PENDING.exists() else {}
+        if a.check:  # only the named paths: entries for other paths are not this run's business
+            ids = {p["id"] for p in paths.values()}
+            pending = {"pending": {k: v for k, v in pending.get("pending", {}).items() if k in ids}}
+        code, lines = check_all(paths, pending, lib)
+        print("\n".join(lines))
+        return code
     if a.grade:
-        raw = Path(a.key).read_text() if a.key else os.environ.get("BLIND_KEY_JSON")
-        if not raw:
-            print("GR0: no key configured (BLIND_KEY_JSON or --key); nothing graded")
+        try:
+            key = load_key(Path(a.key).read_text() if a.key else os.environ.get("BLIND_KEY_JSON"))
+        except ValueError as e:
+            print(e)
             return 2
         log_rows = list(csv.DictReader(open(a.heldout_log))) if Path(a.heldout_log).exists() else []
         n = len(log_rows)
-        r = grade(json.loads(Path(a.grade).read_text()), json.loads(raw), json.loads(COMMIT.read_text()), lib, log_rows)
+        try:
+            r = grade(json.loads(Path(a.grade).read_text()), key, json.loads(COMMIT.read_text()), lib, log_rows)
+        except (ValueError, PermissionError) as e:
+            print(f"fail: {e}")
+            return 1
         if len(log_rows) > n:
             with open(a.heldout_log, "a", newline="") as fh:
                 csv.DictWriter(fh, ["design_version", "case", "graded_at", "result"]).writerow(log_rows[-1])

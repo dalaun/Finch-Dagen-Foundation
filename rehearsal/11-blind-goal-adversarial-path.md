@@ -98,7 +98,7 @@ Most steps in a novel structure will sit at 4 or 5. That is the honest state: no
 A held-out key in this public repo is not held out, and the private project folder isn't either: builder sessions read it. So:
 
 - **The key** (each held-out case's verdict and salt) lives in a GitHub environment secret, `BLIND_KEY_JSON`, in the existing `verifier` environment, limited to `main`. Builder sessions never get it. Setting it is Dalaun's (his settings).
-- **The commitments** live here, in [commitments.json](../tests/rehearsal/blind-path/commitments.json): `sha256(case|verdict|salt)` for each case. Anyone can check later that the key wasn't moved to fit a path (GR1). Empty today.
+- **The commitments** live here, in [commitments.json](../tests/rehearsal/blind-path/commitments.json): `sha256(case|verdict|salt)` for each case, plus the design version they were written for and `judge_sha256`, the hash of the judge itself (`blind_path.py` and the adversary library) at the time. Anyone can check later that the key wasn't moved to fit a path (GR1) and that it was committed for this design version under this judge (GR5). Empty today.
 - **Who writes the held-out cases:** someone who is not the builder. Dalaun choosing decided cases and rulings, counsel, or a different vendor's agent. A case written by the same session that builds paths is a practice case, whatever folder it sits in.
 
 ## The grader
@@ -107,6 +107,20 @@ A held-out key in this public repo is not held out, and the private project fold
 - **GR2** its only output is `{"path", "result"}`; anything more is refused in code.
 - **GR3** the held-out set is graded at most `budget_per_design_version` times (default 1) per design version, and each use is logged in [heldout-log.csv](../tests/rehearsal/blind-path/heldout-log.csv). Over budget, it refuses.
 - **GR4** a right answer on a path with a failing step is a fail. The point is the traceable path, not the answer.
+- **GR0** no key (the secret isn't set, or the grader's job didn't run) or no commitments: red, nothing graded.
+- **GR5** the commitments name another design version, or the judge has changed since they were written: stale, so red.
+
+## Missing means red
+
+The verifier loop's rule (RULE-missing-means-red, kept in the private project folder, adopted Dec 1) says a check may say green only when every input is present, fresh for this change, the real thing and not a stand-in, and from a job that actually ran. Here that means:
+
+| Input | Missing (R1) | Stale (R2) | Stand-in (R3) | Didn't run (R4) |
+|---|---|---|---|---|
+| Builder paths | no paths: MR1 red | a pending entry written for an older version of the path: MR2 red | an unresolved (amber) path with no pending entry, or an entry for a path that wasn't checked: MR3 red | CI runs `--check` on every path in `rehearsal/synthetic/paths/`, not only the selftest |
+| Pending register | an entry with no owner: MR1 red | as above, tied to the hash of the whole path | amber never counts as green on its own | |
+| The key | no commitments, or no key: GR0 red | committed for another design version, or under another judge: GR5 red | moved after commitment: GR1 red | secret not there because the grader's job was skipped: GR0 red |
+
+An unresolved path is allowed to stay open only as **pending, with an owner**, in [pending.json](../tests/rehearsal/blind-path/pending.json), which sits in `tests/` (Dalaun's lane) so a builder can't park its own amber paths. The demo path is held there today: its step s3 has no outside answer and goes to counsel (BPQ5).
 
 ## The four weak spots, and what this design does about each
 
@@ -176,8 +190,14 @@ The reliance record (what was given to counsel, when, and the hash of the facts)
 | KB25 | the held-out set graded twice for one design version | GR3 |
 | KB26 | the grader adding a reason | GR2 |
 | KB27 | a counsel-private memo in the repo | PV1 |
+| KB28 | commitments empty (R1) | GR0 |
+| KB29, KB30 | key committed for another design version; judge changed after the commitment (R2) | GR5 |
+| KB31 | key secret not there, the grader's job skipped (R4) | GR0 |
+| KB32, KB34 | no builder paths at all; a pending entry with no owner (R1) | MR1 |
+| KB33, KB36 | an amber path with no pending entry; an entry for a path that wasn't checked (R3) | MR3 |
+| KB35 | a pending entry older than the path (R2) | MR2 |
 
-The mutation guard ([checks.json](../.github/mutation/checks.json), entries `blind-path` and `blind-path-privacy`) loosens each rule in turn (strawman allowed, whole match allowed, keystone trusts the builder, key leak unchecked, key moved allowed, held-out unlimited, partial disclosure allowed, letter ruling as a key, memo in repo) and goes red if the selftest stays green. While building it, the guard caught one case (KB22) that went red for the wrong reason, and rename invariance (BG8) caught the ASSUMPTION mark stored in a field the renamer scrambles; both are fixed.
+The mutation guard ([checks.json](../.github/mutation/checks.json), entries `blind-path`, `blind-path-paths` and `blind-path-privacy`) also loosens each missing-means-red rule in turn (amber counted green, stale pending allowed, no paths green, empty commitments, stale key, changed judge, no key) and, on the real paths, deletes the pending register and edits the path after its entry was written. Before those, it loosens each rule in turn (strawman allowed, whole match allowed, keystone trusts the builder, key leak unchecked, key moved allowed, held-out unlimited, partial disclosure allowed, letter ruling as a key, memo in repo) and goes red if the selftest stays green. While building it, the guard caught one case (KB22) that went red for the wrong reason, and rename invariance (BG8) caught the ASSUMPTION mark stored in a field the renamer scrambles; both are fixed.
 
 ## How it reuses what's here
 
@@ -200,3 +220,4 @@ The mutation guard ([checks.json](../.github/mutation/checks.json), entries `bli
 - **BPQ2** Are AI session logs and this public repo discoverable and outside privilege in every forum that could matter? (Design treats them as not privileged.)
 - **BPQ3** Can an AI tool used at counsel's direction ever fall under a Kovel-type arrangement, and what would the engagement letter need?
 - **BPQ4** Which decided cases and revenue rulings should seed the held-out set for 4941 and for the trust patterns?
+- **BPQ5** Demo path, step s3 (the Foundation publishes the curriculum free to the public as its own program): which outside authority answers it? Until then it is pending in the register, owned by Dalaun through this queue.

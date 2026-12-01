@@ -641,7 +641,8 @@
    "source": [
     "tests/rehearsal/blind_path.py",
     "tests/rehearsal/blind-path/adversaries.json",
-    "rehearsal/synthetic/paths/demo-foundation-pay.json"
+    "rehearsal/synthetic/paths/demo-foundation-pay.json",
+    "tests/rehearsal/blind-path/pending.json"
    ],
    "run": "python3 tests/rehearsal/blind_path.py --selftest",
    "mutants": [
@@ -700,6 +701,55 @@
      "file": "tests/rehearsal/blind_path.py",
      "find": "\"plr\": \"weak\"",
      "replace": "\"plr\": \"key\""
+    },
+    {
+     "id": "amber-counts-green",
+     "why": "missing means red: an unresolved (amber) path with no pending entry must be red, never quietly green (R3)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "counts[\"red\" if why.startswith(\"MR\") else \"pending\"] += 1",
+     "replace": "counts[\"pending\"] += 1"
+    },
+    {
+     "id": "stale-pending-ok",
+     "why": "missing means red: a pending entry written for an older version of the path counts as absent (R2)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "elif e.get(\"path_sha256\") != path_hash(p):",
+     "replace": "elif False:"
+    },
+    {
+     "id": "no-paths-green",
+     "why": "missing means red: no builder paths to check is red, not 'nothing to report' (R1)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "return 1, [\"MR1 fail: no builder paths",
+     "replace": "return 0, [\"MR1 fail: no builder paths"
+    },
+    {
+     "id": "empty-commitments-ok",
+     "why": "missing means red: with no commitments the key can't be checked, so nothing is graded (R1)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "if not commitments.get(\"cases\"):",
+     "replace": "if False:"
+    },
+    {
+     "id": "stale-key-ok",
+     "why": "missing means red: a key committed for another design version is stale (R2)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "if commitments.get(\"design_version\") != path[\"design_version\"]:",
+     "replace": "if False:"
+    },
+    {
+     "id": "judge-change-ok",
+     "why": "missing means red: a key committed under another judge says nothing about this run (R2)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "if commitments.get(\"judge_sha256\") != (judge or judge_hash()):",
+     "replace": "if False:"
+    },
+    {
+     "id": "no-key-green",
+     "why": "missing means red: a key secret that isn't there (the grader's job was skipped) is red (R4)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "raise ValueError(\"GR0: no key configured (BLIND_KEY_JSON or --key); nothing graded\")",
+     "replace": "return []"
     }
    ]
   },
@@ -715,6 +765,31 @@
      "write": "COUNSEL-PRIVATE\nSynthetic planted memo for the mutation guard.\n",
      "track": true,
      "expect": "PV1 fail"
+    }
+   ]
+  },
+  {
+   "id": "blind-path-paths",
+   "source": [
+    "rehearsal/synthetic/paths/demo-foundation-pay.json",
+    "tests/rehearsal/blind-path/pending.json"
+   ],
+   "run": "python3 tests/rehearsal/blind_path.py --check",
+   "mutants": [
+    {
+     "id": "pending-register-gone",
+     "why": "missing means red: with the pending register gone, an unresolved path must turn the run red, not pass (R1)",
+     "file": "tests/rehearsal/blind-path/pending.json",
+     "delete": true,
+     "expect": "MR3 fail"
+    },
+    {
+     "id": "path-edited-after-pending",
+     "why": "missing means red: editing a path after its pending entry was written makes the entry stale (R2)",
+     "file": "rehearsal/synthetic/paths/demo-foundation-pay.json",
+     "find": "for curriculum work he actually does",
+     "replace": "for curriculum work he really does",
+     "expect": "MR2 fail"
     }
    ]
   }
