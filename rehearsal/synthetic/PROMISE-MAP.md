@@ -16,7 +16,7 @@ Dalaun's rule (2026-11-26): the old drafts' fears "should have just been checks"
 | Any of the above from the Foundation | none: self-dealing | no route | 7 |
 | Creditor protection | Spendthrift clause | Family Trust terms | 8 |
 | Privacy | Certification of trust for banks and title companies; beneficiaries must still be told | Family Trust terms | 9 |
-| Secrecy from beneficiaries | none | no route | 9 |
+| Secrecy from beneficiaries | open: not graded until 760 ILCS 3/105 and 3/307 are read | open | 9 |
 | Courts and venue | Governing-law and place-of-administration clauses | Family Trust terms | 10 |
 | Rejecting courts' authority | none | no route | 10 |
 | Funding by exchange | Documented gift, or sale at full value | Funder | 11 |
