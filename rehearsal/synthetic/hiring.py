@@ -68,9 +68,17 @@ def _d(s):
     return date.fromisoformat(s) if s else None
 
 
+# Every relationship the run accepts. Anything else, null included, is not proof
+# of unrelatedness, so it counts as owner-side (fail closed). "self" is the owner.
+UNRELATED = {"none", "sibling"}
+KNOWN_RELATIONS = set(ATTRIB_1563) | ATTRIB_318 | UNRELATED | {"self"}
+
+
 def owner_side(rel: str, owner_share: float, test: str) -> bool:
-    if rel in (None, "none", "sibling"):
+    if rel in UNRELATED:
         return False
+    if rel not in KNOWN_RELATIONS or rel == "self":
+        return True
     if test == "1563":
         rule = ATTRIB_1563.get(rel)
         return rule == "always" or (rule == "over_50" and owner_share > 0.5)
@@ -100,8 +108,10 @@ def hire_checks(h: dict, case: dict) -> list:
                 "IRC 7701(o)(1); SUBSTANCE.md"))
     o1563 = owner_side(h["relation"], case["owner_share"], "1563")
     o318 = owner_side(h["relation"], case["owner_share"], "318")
+    known = h.get("relation") in KNOWN_RELATIONS
     out.append(("HA3", "fail" if (o1563 or o318) else "pass",
-                f"{h['id']}: not owner-side ({h['relation']}; 1563: {'owner-side' if o1563 else 'no'}, 318: {'owner-side' if o318 else 'no'})",
+                f"{h['id']}: not owner-side ({h.get('relation')}; 1563: {'owner-side' if o1563 else 'no'}, 318: {'owner-side' if o318 else 'no'})"
+                + ("" if known else "; relationship missing or unknown, so counted as owner-side (fail closed)"),
                 "IRC 127(c)(4)(A), 129(e)(5)(A), 1563(e)(5)-(6); 125(b)(2), 416(i)(1)(B), 318(a)(1)"))
     b = h.get("board") or {}
     approvers = b.get("approvers", [])
@@ -109,7 +119,7 @@ def hire_checks(h: dict, case: dict) -> list:
                                     and a.get("relation") != "self" for a in approvers)
     before = _d(b.get("approved_on")) is not None and _d(b["approved_on"]) <= _d(h["start"])
     ok = indep and before and bool(b.get("comparables")) and bool(b.get("minutes"))
-    out.append(("HA4", "pass" if ok else ("amber" if b.get("independence_unsettled") and before else "fail"),
+    out.append(("HA4", ("amber" if b.get("independence_unsettled") else "pass") if ok else "fail",
                 f"{h['id']}: approved before the start by independent approvers, with comparables and minutes"
                 + (" (approver independence depends on who can remove them: SQ48)" if b.get("independence_unsettled") else ""),
                 "declared-plan pattern (DECLARED-PLAN.md); evidence for 162, not a cure (SQ48)"))
@@ -144,19 +154,29 @@ def _v(val):
 
 
 def run_case(case: dict, rates: dict) -> dict:
-    checks, counted, owner_side_hires = [], [], []
+    # Each tool has its own attribution rule: 1563 for 127 and 129, 318 for 125.
+    # A hire attributed under a tool's rule counts with the owner for that tool,
+    # whatever else. Otherwise it counts as a non-owner only if HA1, HA2 and HA4
+    # all pass; any other hire is disregarded (ASSUMPTION, SQ50). An amber HA4
+    # (independence unsettled, SQ48) doesn't count until it's settled.
+    checks, real = [], []
+    pools = {t: {"owner": [], "counted": []} for t in ("127", "129", "125")}
     for h in case["hires"]:
         hc = hire_checks(h, case)
         checks += hc
         v = {c[0]: c[1] for c in hc}
-        if v["HA3"] == "fail":
-            owner_side_hires.append(h)        # attributed: counts with the owner, whatever else
-        elif v["HA1"] == "pass" and v["HA2"] == "pass":
-            counted.append(h)                 # a real, unrelated hire
-        # a hire failing HA1 or HA2 is disregarded (ASSUMPTION, SQ50)
+        ok = v["HA1"] == "pass" and v["HA2"] == "pass" and v["HA4"] == "pass"
+        for t in pools:
+            if owner_side(h.get("relation"), case["owner_share"], "318" if t == "125" else "1563"):
+                pools[t]["owner"].append(h)
+            elif ok:
+                pools[t]["counted"].append(h)
+        if ok and not owner_side(h.get("relation"), case["owner_share"], "1563"):
+            real.append(h)                    # a real, unrelated hire, for the economics
     own = case["owner_benefits"]
     tools = {}
     for t in ("127", "129", "125"):
+        owner_side_hires, counted = pools[t]["owner"], pools[t]["counted"]
         o_amt = own[t] + sum(h["uptake"].get(t, 0) for h in owner_side_hires)
         others = sum(h["uptake"].get(t, 0) for h in counted)
         total = o_amt + others
@@ -174,14 +194,14 @@ def run_case(case: dict, rates: dict) -> dict:
             ok = ok and avg_ok
             related = case.get("care_paid_to_related_individual")
             if related:
-                ok = False
-                note += "; care paid to a dependent or the employee's child under 19 (129(c))"
+                ok, cap = False, 0.0    # no share of the pool fixes this, so nothing is unlocked
+                note += "; care paid to a dependent or the employee's child under 19 (129(c)), so nothing is excluded"
         # break-even: unrelated hires at this case's average uptake needed to fit the owner's amount
         per = (others / len(counted)) if counted else case["assumed_uptake"][t]
         need = math.ceil(o_amt * (1 - LIMIT[t]) / LIMIT[t] / per) if per else None
         if t == "129" and per and own["129"]:
             need = max(need, 1) if per >= AVG_TEST_129 * own["129"] else None
-        tools[t] = {"pass": ok, "note": note, "owner_cap": round(cap, 2), "break_even_unrelated_hires": need,
+        tools[t] = {"pass": ok, "note": note, "owner_cap": round(cap, 2), "owner_side_amount": round(o_amt, 2), "break_even_unrelated_hires": need,
                     "uptake_per_hire": round(per, 2)}
         checks.append((f"T{t}", "pass" if ok else "fail", f"IRC {t} owner limit: {note}",
                        {"127": "IRC 127(b)(3), (c)(4)(A)", "129": "IRC 129(d)(4), (d)(8), (e)(5)(A), 129(c)",
@@ -203,7 +223,7 @@ def run_case(case: dict, rates: dict) -> dict:
     payroll = sum(h["pay"] for h in case["hires"]) * (1 + rates["employer_payroll_tax"])
     benefits_cost = sum(h.get("employer_paid_benefits", 0) for h in case["hires"])
     admin = case.get("plan_admin_cost", 0)
-    loaded = [h["pay"] * (1 + rates["employer_payroll_tax"]) for h in counted]
+    loaded = [h["pay"] * (1 + rates["employer_payroll_tax"]) for h in real]
     avg_loaded = sum(loaded) / len(loaded) if loaded else 0.0
     out_per = case.get("output_per_hire_placeholder", 0)
     lift, ai_cost = ai.get("output_lift", 0.0), ai.get("cost_per_hire", 0.0)
@@ -320,6 +340,37 @@ def selftest() -> int:
     expect("own portfolio only (Higgins) fails FO1",
            family_office_checks({"clients_mostly_non_owners": False, "paid_for_services_not_capital": True, "salaried_staff": True,
                                  "services_beyond_an_investor": True, "bona_fide_under_scrutiny": True})[0][1] == "fail")
+    # review 2026-12-01: unknown or missing relationships fail closed
+    for rel in (None, "cousin"):
+        c = json.loads(json.dumps(next(x for x in inputs["cases"] if x["id"] == "H-family")))
+        c["hires"][0]["relation"] = rel
+        r = run_case(c, inputs["rates"])
+        expect(f"relationship {rel!r} is not proof of unrelatedness: HA3 fails, limits still fail",
+               [x["verdict"] for x in r["checks"] if x["id"] == "HA3"] == ["fail"] and not any(t["pass"] for t in r["tools"].values()))
+    # HA4 decides whether a hire counts
+    c = json.loads(json.dumps(next(x for x in inputs["cases"] if x["id"] == "H-unrelated")))
+    for h in c["hires"]:
+        h["board"] = {}
+    r = run_case(c, inputs["rates"])
+    expect("no board approval on any hire: they don't count, so 129 and 125 fail", not r["tools"]["129"]["pass"] and not r["tools"]["125"]["pass"])
+    # each tool uses its own attribution rule
+    c = json.loads(json.dumps(next(x for x in inputs["cases"] if x["id"] == "H-unrelated")))
+    g = json.loads(json.dumps(c["hires"][0])); g["id"] = "grandparent"; g["relation"] = "grandparent"
+    c["hires"].append(g)
+    r = run_case(c, inputs["rates"])
+    expect("a grandparent (1563 yes, 318 no) is owner-side for 129, not for 125",
+           r["tools"]["129"]["owner_side_amount"] == c["owner_benefits"]["129"] + g["uptake"].get("129", 0) and
+           r["tools"]["125"]["owner_side_amount"] == c["owner_benefits"]["125"])
+    # 129(c) can't be fixed by a lower share: nothing unlocks
+    c = json.loads(json.dumps(next(x for x in inputs["cases"] if x["id"] == "H-unrelated")))
+    c["care_paid_to_related_individual"] = True
+    r = run_case(c, inputs["rates"])
+    expect("care paid to a related individual: 129's owner cap is 0", r["tools"]["129"]["owner_cap"] == 0)
+    # unsettled independence turns an otherwise complete approval amber
+    c = json.loads(json.dumps(next(x for x in inputs["cases"] if x["id"] == "H-unrelated")))
+    c["hires"][0]["board"]["independence_unsettled"] = True
+    expect("complete approval with independence unsettled is amber (SQ48)",
+           [x["verdict"] for x in run_case(c, inputs["rates"])["checks"] if x["id"] == "HA4"][0] == "amber")
     print(f"\n{bad} failure(s)")
     return 1 if bad else 0
 

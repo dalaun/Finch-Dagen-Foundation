@@ -43,8 +43,8 @@ A route can pass its tool's test and still fail substance, as the circular loans
 | SB1 | Non-tax purpose written and dated before the first step | 7701(o)(1)(B); timing ASSUMPTION, SQ46 |
 | SB2 | Step invariant: every step so far changes something real apart from tax | 7701(o)(1)(A), (o)(5)(D); per-step ASSUMPTION, SQ47 |
 | SB3 | Collapse the steps. The end state changes the economic position, and isn't the founder's living costs paid with untaxed money | 7701(o)(1)(A), (o)(5)(D); Court Holding (register A3) |
-| SB4 | The declared purpose is an effect the steps actually produced. Amber if the purpose is a state-tax or accounting benefit | 7701(o)(1)(B); (o)(3), (o)(4) NOT TRACED |
-| SB5 | Form follows substance. The arrangement follows its own terms, and a transfer really changes the old owner's relationship to the property | Notice 97-24; Markosian (register A2) |
+| SB4 | The declared purpose is an effect the steps actually produced. Amber if the purpose is a state-tax or accounting benefit, or if steps dated after the snapshot are still to come | 7701(o)(1)(B); (o)(3), (o)(4) NOT TRACED |
+| SB5 | Form follows substance. The arrangement follows its own terms, and a transfer really changes the old owner's relationship to the property. Only a literal true passes; null is amber; anything else fails | Notice 97-24; Markosian (register A2) |
 | SB6 | The tool's own test, from its trace | the route's tool |
 
 When a relevant route fails SB2, SB3 or SB4, the tax benefit is denied. A 20% penalty applies, 40% if the route wasn't disclosed, and there is no reasonable-cause defense. Amounts are placeholders.
@@ -103,7 +103,7 @@ The promise map (PROMISE-MAP.md on branch claude/project-thread-hpjad5, traced i
 ```
 python3 substance.py                    # all 23 routes
 python3 substance.py --as-of 2026-02-01  # each route as it stood that day
-python3 substance.py --selftest          # 21 cases
+python3 substance.py --selftest          # 23 cases
 ```
 
 Run on 2026-11-26: 7 checks per route, 161 verdicts in total: 138 pass, 3 amber, 20 fail. The fails are in the three routes built to fail, plus four routes that fail for real reasons: 119 housing, and the 125, 127 and 129 plans while the founder is the only employee.

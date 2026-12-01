@@ -12,7 +12,7 @@ The short answer from this run: hiring only to unlock a benefit never pays, and 
 
 ## Four checks on every hire
 
-Each hire has to pass all four. They are separate, and passing one never fixes another.
+Each hire has to pass all four. They are separate, and passing one never fixes another. Attribution is judged per tool: 1563 for 127 and 129, 318 for 125, so a hire can be owner-side for one tool and a non-owner for another. A missing or unrecognised relationship counts as owner-side (fail closed). A hire counts as a non-owner only if HA1, HA2 and HA4 all pass; an amber HA4 (independence unsettled, SQ48) does not count until it is settled.
 
 | Check | Test | Authority |
 |---|---|---|
@@ -109,5 +109,5 @@ That moves the hiring break-even in one way: each real hire has to bring in less
 ```
 python3 hiring.py              # eight cases
 python3 hiring.py --json out.json
-python3 hiring.py --selftest   # 23 cases
+python3 hiring.py --selftest   # 29 cases
 ```

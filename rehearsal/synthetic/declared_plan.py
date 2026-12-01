@@ -188,6 +188,8 @@ def run_accountable(plan: dict, rates: dict, as_of=None) -> dict:
     # each payment to the terms in force on the day it was paid.
     retro = []
     for am in plan.get("amendments", []):
+        if as_of is not None and _d(am["adopted_on"]) > as_of:
+            continue   # not adopted yet on the snapshot date
         eff, adopted = _d(am.get("effective_on") or am["adopted_on"]), _d(am["adopted_on"])
         retro += [e["id"] for e in events if eff <= _d(e["paid"]) < adopted]
     checks.append(("DP3", "fail" if retro else "pass",
@@ -254,7 +256,7 @@ def run_accountable(plan: dict, rates: dict, as_of=None) -> dict:
         wages = 0.0
         for e in events:
             r = per[e["id"]]
-            if r["AP1"] is False or r["AP2"] is False:
+            if r["AP1"] is False or r["AP2"] is False or r["AP3"] is False:
                 wages += max(e["amount"], e.get("advance", 0))
             elif r["AP4"] is False:
                 wages += max(0.0, e.get("advance", 0) - e["amount"])
@@ -434,6 +436,18 @@ def selftest() -> int:
     r7 = run_accountable(p7, inputs["rates"])
     expect("amendment adopted before the payment governs it, but the safe harbor still caps it at 60 days",
            mv(r7, "DP3") == "pass" and mv(r7, "AP2") == "fail" and mv(r7, "DP1") == "pass")
+    # review 2026-12-01: an AP3 failure is reclassified like AP1 and AP2
+    p8 = json.loads(json.dumps(next(x for x in inputs["plans"] if x["id"] == "AP-mgmt")))
+    e4 = next(e for e in p8["events"] if e["id"] == "e4")
+    e4["paid"] = "2026-02-08"   # 40 days before the 2026-03-20 expense
+    r8 = run_accountable(p8, inputs["rates"])
+    expect("one advance paid 40 days early: AP3 fails and that payment is wages, not 'all accountable'",
+           mv(r8, "AP3") == "fail" and r8["reconcile"]["treated_as_wages"] == max(e4["amount"], e4["advance"]))
+    # review 2026-12-01: an amendment adopted after the snapshot date can't change it
+    p9 = json.loads(json.dumps(next(x for x in inputs["plans"] if x["id"] == "AP-mgmt")))
+    p9["amendments"] = [{"adopted_on": "2026-05-01", "effective_on": "2026-01-01", "terms": {"substantiation_days": 120}}]
+    expect("an amendment adopted May 1 doesn't fail a March 15 snapshot (DP3)",
+           mv(run_accountable(p9, inputs["rates"], as_of=date(2026, 3, 15)), "DP3") == "pass")
     print(f"\n{bad} failure(s)")
     return 1 if bad else 0
 

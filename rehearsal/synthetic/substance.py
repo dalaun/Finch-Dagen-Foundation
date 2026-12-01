@@ -121,15 +121,22 @@ def run_route(route: dict, rates: dict, as_of=None) -> dict:
         v4, lab4 = "amber", f"Declared purpose is a {kind.replace('_', ' ')} benefit: 7701(o)(3)/(o)(4) not read (NOT TRACED)"
     else:
         realized = bool(purpose) and purpose.get("effect") in produced
-        v4 = "pass" if realized or not applies else "fail"
-        lab4 = "The declared non-tax purpose is an effect the steps actually produced" + ("" if realized else " (not produced)")
+        later = [s for s in route["steps"] if as_of is not None and _d(s["date"]) > as_of]
+        if not realized and later:
+            # the route isn't finished: a purpose still to come is pending, not missing
+            v4 = "amber"
+            lab4 = f"The declared non-tax purpose is still to come ({len(later)} step(s) after {as_of.isoformat()}; next {min(s['date'] for s in later)})"
+        else:
+            v4 = "pass" if realized or not applies else "fail"
+            lab4 = "The declared non-tax purpose is an effect the steps actually produced" + ("" if realized else " (not produced)")
     checks.append(("SB4", v4, lab4, "IRC 7701(o)(1)(B)"))
 
     # SB5 form follows substance: the arrangement follows its own terms and, for a
     # transfer, the old owner's relationship to the property really changed.
     f = route["form"]
     vals = [f["terms_followed"]] + ([f["relationship_to_property_changed"]] if f["relationship_to_property_changed"] != "n/a" else [])
-    v5 = "fail" if False in vals else ("amber" if None in vals else "pass")
+    # only a literal true passes; null is unknown (amber); anything else fails closed
+    v5 = "pass" if all(x is True for x in vals) else ("amber" if all(x is True or x is None for x in vals) else "fail")
     checks.append(("SB5", v5, "Form follows substance: terms followed, and a transfer really changes the old owner's relationship to the property",
                    "Notice 97-24; Markosian, 73 T.C. 1235 (register A2)"))
 
@@ -241,6 +248,13 @@ def selftest() -> int:
     # a disclosed failing route gets 20%, not 40%
     r = get("R-loop"); r["disclosed"] = True
     expect("disclosed failure: 20% penalty", run_route(r, inputs["rates"])["consequence"]["penalty_rate"] == 0.20)
+    # review 2026-12-01: a purpose still to come is pending, not missing
+    early = run_route(get("R-62c"), inputs["rates"], as_of=date(2026, 1, 2))
+    expect("R-62c on Jan 2 (reimbursement due Feb 5): SB4 pending (amber), no penalty",
+           v(early, "SB4") == "amber" and not early["consequence"]["lacks_substance"])
+    r = get("R-62c"); r["form"]["terms_followed"] = "false"
+    expect("SB5 passes only a literal true: the string 'false' isn't compliance",
+           v(run_route(r, inputs["rates"]), "SB5") != "pass")
     print(f"\n{bad} failure(s)")
     return 1 if bad else 0
 
