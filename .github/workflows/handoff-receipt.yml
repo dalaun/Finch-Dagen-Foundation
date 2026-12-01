@@ -1,0 +1,31 @@
+# DRAFT, not in force: opens as a PR only after PR 122 (missing-means-red gate fix) is merged by Dalaun.
+# A verification hand-off to Grokbot counts only when Grokbot ACKs it. See .github/handoff/README.md.
+name: handoff-receipt
+on:
+  pull_request_target:
+    types: [labeled, synchronize]      # label added, or a new head that needs a new ticket
+  issue_comment:
+    types: [created]                   # Grokbot's ACK lands as a comment on the ticket issue
+  schedule:
+    - cron: "*/30 * * * *"             # flips a past-due pending to red; readers also treat past-due as red
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+  statuses: write
+  pull-requests: read
+concurrency:
+  group: handoff-receipt
+  cancel-in-progress: false            # never cancel a run that would record an ACK
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4      # main's copy: a PR can't change how it is judged
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - run: python3 -I .github/handoff/handoff_receipt.py --selftest
+      - run: python3 -I .github/handoff/handoff_receipt.py --sweep
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FILE_TICKETS: ${{ github.event_name == 'pull_request_target' && '1' || '0' }}
