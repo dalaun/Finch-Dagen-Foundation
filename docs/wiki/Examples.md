@@ -236,7 +236,7 @@ Attempted cascade:
 ## The Four Sub-Purposes
 
 ```turtle
-# HEALTH
+# HEALTH  (its one program is proposed, under review, not operating)
 :FoundationHealthMission rdf:type :HealthPurpose ;
     :purposeDescription "Advancing health and wellness through medical research
                         grants, healthcare access programs, and public health initiatives" .

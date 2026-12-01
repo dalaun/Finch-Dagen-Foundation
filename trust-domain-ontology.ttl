@@ -299,6 +299,13 @@ Non-grantor and foreign trusts acquire operational instruments once control, jur
     rdfs:label "capability test"@en ;
     rdfs:comment "The evidence that would show the capability lasted, stated before the money is spent. (Proposed 2026-11-20.)"@en .
 
+###  http://example.org/trust-domain#programStatus
+:programStatus rdf:type owl:DatatypeProperty ;
+    rdfs:domain :AuthorizedActivity ;
+    rdfs:range xsd:string ;
+    rdfs:label "program status"@en ;
+    rdfs:comment "Where a program stands: proposed, operating or closed. A program marked proposed is a design under review; it is not running and offers no services to anyone. (Proposed 2026-12-01.)"@en .
+
 ###  http://example.org/trust-domain#deployedIn
 :deployedIn rdf:type owl:ObjectProperty ;
     rdfs:domain :Asset ;
@@ -2307,7 +2314,8 @@ Non-grantor and foreign trusts acquire operational instruments once control, jur
 :FoundationHealthMission rdf:type owl:NamedIndividual ,
                                   :HealthPurpose ;
     :authorizes :Program_ResidentHealthGraph ;
-    rdfs:label "Health"@en .
+    rdfs:label "Health"@en ;
+    rdfs:comment "Health is part of the mission. Its one program, resident-owned personal health knowledge graphs, is proposed and under review; it is not operating and offers no services to residents."@en .
 
 :FoundationEducationMission rdf:type owl:NamedIndividual ,
                                      :EducationalPurpose ;
@@ -2610,6 +2618,9 @@ trust-domain-keystone-shapes.ttl checks every link; validate_keystone.py runs it
 
 #################################################################
 #    PROGRAM 5 - Health: resident-owned personal health knowledge graphs
+#    STATUS: proposed, under review, not operating. No services are
+#    offered to residents. The pay, assets and participants below are
+#    illustrative test data for the checks, not real activity.
 #################################################################
 
 :Program_ResidentHealthGraph rdf:type owl:NamedIndividual ,
@@ -2618,8 +2629,9 @@ trust-domain-keystone-shapes.ttl checks every link; validate_keystone.py runs it
     :withinBoundary :ExampleOperatingBoundary ;
     :requires :Role_HealthNavigator ;
     :buildsCapability :Cap_ResidentHealthBaseline ;
-    rdfs:label "Resident-owned personal health knowledge graphs"@en ;
-    rdfs:comment "For residents of neighborhoods with food deserts and thin access to care. Each resident keeps their own health graph, on their own device, gathering results over time from free community screenings (kidney checks, blood panels, dental) and their own doctor visits, read against optimal ranges as well as reference ranges, so they hold a baseline. The resident owns the record; the foundation owns only the tools."@en .
+    :programStatus "Proposed, under review, not operating"@en ;
+    rdfs:label "Resident-owned personal health knowledge graphs (proposed, not operating)"@en ;
+    rdfs:comment "Status: proposed and under review. This program is not operating and offers no services to residents; nothing here is medical advice or care. As designed: for residents of neighborhoods with food deserts and thin access to care. Each resident keeps their own health graph, on their own device, gathering results over time from free community screenings (kidney checks, blood panels, dental) and their own doctor visits, read against optimal ranges as well as reference ranges, so they hold a baseline. The resident owns the record; the foundation owns only the tools."@en .
 
 :Cap_ResidentHealthBaseline rdf:type owl:NamedIndividual , :LongTermCapability ;
     :capabilityTest "Twelve months after joining, participants still keep their own record, it holds results from at least two separate screenings, and they can show or share it with a clinician of their choosing." ;
