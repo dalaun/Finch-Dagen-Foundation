@@ -99,7 +99,7 @@ SELECT ?spend ?operator ?activity ?purpose WHERE {
 | Pay_OntologySteward_Jan2027    | Role_OntologySteward    | Program_InstitutionalCapacity | FoundationInnovationMission   |
 | Pay_WorkshopInstructor_Mar2027 | Role_WorkshopInstructor | Program_ChicagoGridLiteracy   | FoundationEducationMission    |
 
-(Run against `trust-domain-ontology.ttl` on Nov 20, 2026. Amounts are illustrative.)
+(Run against `trust-domain-ontology.ttl` on Nov 20, 2026. Amounts are illustrative. Program_ResidentHealthGraph is proposed, under review and not operating; its row is test data.)
 ```
 
 ### Find All Permissible Private Enablement
