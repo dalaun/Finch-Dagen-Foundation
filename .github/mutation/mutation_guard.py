@@ -12,8 +12,15 @@ then runs the check. The guard is red when:
   STALE        the text a mutant edits is gone, so the case no longer tests
                anything (update the mutant when the check changes)
   BASELINE     the check is red on the clean tree, so no mutant can be judged
-  NOT WIRED    the check's command appears in no workflow that runs on pull
-               requests, so CI never runs it
+  NOT WIRED    no pull-request workflow step really runs the check: its command
+               must sit in a step's run script (not a comment), with no "if:"
+               on the step or job and no continue-on-error, in a workflow whose
+               path filter (if any) covers every file in the check's "source".
+               A check run through another ("wired_via") counts only when that
+               check's clean run prints an ok line naming it ("wired_proof").
+  PENDING      (not red) a check whose "requires" files have not landed, with a
+               "pending" note saying who lands it. Without the note it is
+               CONFIG: a missing file is never silently green.
   UNLISTED     a file that looks like a check (see "discover") is in no
                entry and not exempt, so it has no known-bad case
   KILLED       a mutant marked "pending" (a known gap, with the fix named) is
@@ -29,8 +36,12 @@ sound. This guard presses every button on every pull request.
   python3 .github/mutation/mutation_guard.py --selftest      the guard's own known-bad cases
 
 Each check runs in its own throwaway git worktree of HEAD, so the real
-checkout is never edited. Standard library only. Same file in every repo;
-only checks.json differs.
+checkout is never edited. Standard library plus PyYAML (reading a workflow's
+structure is what proves a step runs; without PyYAML every check is NOT WIRED,
+never green). Same file in every repo; only checks.json differs.
+
+Rule it follows: missing means red (RULE-missing-means-red in the verifier loop):
+evidence must be present, fresh, specific and from a job that ran.
 """
 
 from __future__ import annotations
@@ -47,6 +58,11 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+try:
+    import yaml  # the workflow's structure, not its text, proves a step runs
+except ImportError:  # fail closed: see wired()
+    yaml = None
 
 HERE = Path(__file__).resolve().parent
 CRASH = re.compile(r"Traceback \(most recent call last\)|SyntaxError:|IndentationError:|"
@@ -73,29 +89,142 @@ def norm(s: str) -> str:
 
 # ------------------------------------------------------------------ static checks
 
-def workflow_runs(root: Path, wf_dir: str) -> dict[str, str]:
-    """Workflow file -> its text, for workflows that run on pull requests."""
+PR_EVENTS = ("pull_request", "pull_request_target")
+ALWAYS_IF = {"!cancelled()", "${{ !cancelled() }}", "always()", "${{ always() }}"}
+
+
+def pr_filters(on):
+    """The pull-request trigger's settings ({} when bare), or None when the workflow has none."""
+    if isinstance(on, str):
+        return {} if on in PR_EVENTS else None
+    if isinstance(on, list):
+        return {} if any(e in PR_EVENTS for e in on) else None
+    if isinstance(on, dict):
+        for e in PR_EVENTS:
+            if e in on:
+                return on[e] if isinstance(on[e], dict) else {}
+    return None
+
+
+def workflow_runs(root: Path, wf_dir: str) -> dict[str, dict]:
+    """Workflow file -> its parsed form, for workflows that run on pull requests.
+    {"_error": why} when the structure cannot be read (then nothing counts as wired)."""
+    if yaml is None:
+        return {"_error": {"why": "PyYAML is not installed, so no step can be proven to run"}}
     out = {}
     d = root.joinpath(wf_dir)
     for f in sorted(list(d.glob("*.yml")) + list(d.glob("*.yaml"))) if d.is_dir() else []:
-        text = f.read_text()
-        if re.search(r"^\s*pull_request(_target)?\s*:", text, re.M) or re.search(r"^on:\s*\[?.*pull_request", text, re.M):
-            out[str(f.relative_to(root))] = text
+        try:
+            wf = yaml.safe_load(f.read_text()) or {}
+        except yaml.YAMLError as e:
+            out[str(f.relative_to(root))] = {"_bad": str(e)[:200]}
+            continue
+        on = wf.get("on", wf.get(True))
+        filt = pr_filters(on)
+        if filt is not None:
+            wf["_pr"] = filt
+            out[str(f.relative_to(root))] = wf
     return out
 
 
-def wired(check: dict, runs: dict[str, str], by_id: dict) -> tuple[bool, str]:
+def script(run: str) -> str:
+    """A step's run script without its comment lines."""
+    return norm(" ".join(ln for ln in run.splitlines() if not ln.strip().startswith("#")))
+
+
+def gh_glob(pat: str) -> re.Pattern:
+    """A GitHub path-filter pattern as a regex: '**' crosses folders, '*' and '?' do not."""
+    out, i = "", 0
+    while i < len(pat):
+        c = pat[i]
+        if pat.startswith("**/", i):
+            out, i = out + "(?:.*/)?", i + 3
+        elif pat.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif c == "*":
+            out, i = out + "[^/]*", i + 1
+        elif c == "?":
+            out, i = out + "[^/]", i + 1
+        elif c == "[":
+            j = pat.find("]", i)
+            if j < 0:
+                raise ValueError(f"unsupported pattern {pat!r}")
+            out, i = out + pat[i:j + 1], j + 1
+        elif c in "+":
+            raise ValueError(f"unsupported pattern {pat!r}")
+        else:
+            out, i = out + re.escape(c), i + 1
+    return re.compile(out + r"\Z")
+
+
+def filter_takes(filt: dict, src: str) -> bool:
+    """Does a pull request touching src run this workflow, by GitHub's rules? 'paths' is read in
+    order, a later '!pattern' taking back an earlier match; 'paths-ignore' starts from every file."""
+    if "paths" in filt:
+        took = False
+        for p in filt.get("paths") or []:
+            neg = str(p).startswith("!")
+            if gh_glob(str(p)[1:] if neg else str(p)).match(src):
+                took = not neg
+        return took
+    if "paths-ignore" in filt:
+        return not any(gh_glob(str(p)).match(src) for p in filt.get("paths-ignore") or [])
+    return True
+
+
+def step_runs(wf: dict, cmd: str, sources: list[str] | None) -> tuple[bool, str]:
+    """Does a step of this workflow really run cmd on every pull request that touches sources?"""
+    why = "no step's run script holds it"
+    filt = wf.get("_pr") or {}
+    if "paths" in filt or "paths-ignore" in filt:
+        try:
+            covered = bool(sources) and all(filter_takes(filt, src) for src in sources)
+        except ValueError as e:  # a pattern this guard cannot read: cannot prove it, so red
+            return False, f"its path filter has a pattern the guard cannot read ({e})"
+        if not covered:
+            return False, "its workflow has a path filter that does not cover every source file of the check"
+    for jname, job in (wf.get("jobs") or {}).items():
+        for st in (job or {}).get("steps") or []:
+            run = st.get("run") if isinstance(st, dict) else None
+            if not isinstance(run, str) or cmd not in script(run):
+                continue
+            if job.get("if") is not None and str(job["if"]).strip() not in ALWAYS_IF:
+                why = f"job {jname} has 'if: {job['if']}', so it may not run"
+            elif job.get("continue-on-error") not in (None, False):
+                why = f"job {jname} has continue-on-error, so red would not count"
+            elif st.get("if") is not None and str(st["if"]).strip() not in ALWAYS_IF:
+                why = f"its step in job {jname} has 'if: {st['if']}', so it may not run"
+            elif st.get("continue-on-error") not in (None, False):
+                why = f"its step in job {jname} has continue-on-error, so red would not count"
+            else:
+                return True, f"job {jname}"
+    return False, why
+
+
+def wired(check: dict, runs: dict, by_id: dict, more: tuple = ()) -> tuple[bool, str]:
+    """more: the sources of the checks run through this one. A pull request touching any of them
+    must also run this check's step, or the check run through it is skipped."""
     if "wired_via" in check:
         via = by_id.get(check["wired_via"])
         if not via:
             return False, f"wired_via names unknown check {check['wired_via']!r}"
-        ok, where = wired(via, runs, by_id)
+        ok, where = wired(via, runs, by_id, more + tuple(check.get("source", [])))
         return ok, (f"through {via['id']} ({where})" if ok else f"through {via['id']}: {where}")
+    if "_error" in runs:
+        return False, runs["_error"]["why"]
     cmd = norm(check.get("wired", check["run"]))
-    for f, text in runs.items():
-        if cmd in norm(text):
-            return True, f
-    return False, f"'{cmd}' is in no workflow that runs on pull requests"
+    whys = []
+    for f, wf in runs.items():
+        if "_bad" in wf:
+            whys.append(f"{f} is not valid YAML")
+            continue
+        ok, why = step_runs(wf, cmd, list(check.get("source", [])) + list(more))
+        if ok:
+            return True, f"{f} {why}"
+        if why != "no step's run script holds it":
+            whys.append(f"{f}: {why}")
+    return False, "; ".join(whys) or f"'{cmd}' is in no step of a workflow that runs on pull requests"
+
 
 
 def tracked(root: Path) -> list[str]:
@@ -132,8 +261,18 @@ def static(root: Path, cfg: dict) -> list[tuple[str, str, str]]:
         probs.append(("CONFIG", "-", "two checks share an id"))
     runs = workflow_runs(root, cfg.get("workflows", ".github/workflows"))
     for c in cfg["checks"]:
+        if c.get("pending") and not c.get("requires"):
+            probs.append(("CONFIG", c["id"], "'pending' on a check is only for one whose 'requires' files have not landed"))
         if skipped(root, c):
+            if not c.get("pending"):
+                probs.append(("CONFIG", c["id"], "needs " + ", ".join(missing(root, c)) + ", which is not in this "
+                              "tree, and no 'pending' note says who lands it (a missing file is red, never green)"))
             continue
+        if c.get("pending"):
+            probs.append(("CONFIG", c["id"], "its 'requires' files have landed: drop 'pending' so the check counts"))
+        if c.get("wired_via") and not c.get("wired_proof"):
+            probs.append(("CONFIG", c["id"], "wired_via needs a 'wired_proof': text of the ok line the parent check "
+                          "prints only after it really ran this one"))
         ok, where = wired(c, runs, by_id)
         if not ok:
             probs.append(("NOT WIRED", c["id"], where))
@@ -147,14 +286,34 @@ def static(root: Path, cfg: dict) -> list[tuple[str, str, str]]:
     for f in sorted(discovered(root, cfg.get("discover", []))):
         if f not in covered and f not in exempt:
             probs.append(("UNLISTED", f, "looks like a check but has no entry in checks.json (add one with a known-bad case, or exempt it with a reason)"))
-    me = norm("mutation_guard.py")
-    if not any(me in norm(t) for t in runs.values()):
-        probs.append(("NOT WIRED", "mutation_guard", "no pull-request workflow runs the guard itself"))
+    if "_error" in runs or not any(step_runs(wf, "mutation_guard.py", None)[0]
+                                   for wf in runs.values() if "_bad" not in wf):
+        probs.append(("NOT WIRED", "mutation_guard", "no pull-request workflow step runs the guard itself"))
     return probs
 
 
+def missing(root: Path, c: dict) -> list[str]:
+    return [r for r in c.get("requires", []) if not root.joinpath(r).exists()]
+
+
 def skipped(root: Path, c: dict) -> bool:
-    return any(not (root.joinpath(r)).exists() for r in c.get("requires", []))
+    return bool(missing(root, c))
+
+
+def proof_problems(cfg: dict, todo: list[dict], outs: dict) -> list[tuple[str, str, str]]:
+    """A check run through another counts only when the other's clean run printed its proof line."""
+    probs = []
+    for c in todo:
+        via, proof = c.get("wired_via"), c.get("wired_proof")
+        if not (via and proof):
+            continue
+        out = outs.get(via)
+        if out is None:
+            probs.append(("NOT WIRED", c["id"], f"{via} did not run clean here, so nothing proves it runs this check"))
+        elif not re.search(r"^\s*ok\b.*" + re.escape(proof), out, re.M | re.I):
+            probs.append(("NOT WIRED", c["id"], f"{via} ran, but printed no ok line naming '{proof}', so it "
+                          "does not prove it runs this check"))
+    return probs
 
 
 # ------------------------------------------------------------------ mutants
@@ -201,7 +360,7 @@ def reset(wt: Path, base: str) -> None:
     subprocess.run(["git", "clean", "-qfd"], cwd=wt, capture_output=True)
 
 
-def run_check(root: Path, cfg: dict, c: dict, verbose: bool) -> list[tuple[str, str, str]]:
+def run_check(root: Path, cfg: dict, c: dict, verbose: bool, outs: dict | None = None) -> list[tuple[str, str, str]]:
     res = []
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
     tmp = Path(tempfile.mkdtemp(prefix=f"mg-{c['id']}-"))
@@ -224,6 +383,8 @@ def run_check(root: Path, cfg: dict, c: dict, verbose: bool) -> list[tuple[str, 
         if code != 0:
             return [("BASELINE", c["id"], f"red on the clean tree (exit {code}): {out.strip()[-400:]}")]
         res.append(("ok", c["id"], f"clean tree green in {secs:.0f}s"))
+        if outs is not None:
+            outs[c["id"]] = out
         for m in c.get("mutants", []):
             name = f"{c['id']}/{m['id']}"
             try:
@@ -269,22 +430,32 @@ BAD = {"SURVIVED", "CRASHED", "STALE", "BASELINE", "NOT WIRED", "UNLISTED", "KIL
 
 def guard(root: Path, cfg: dict, only: set[str] | None, static_only: bool, jobs: int, verbose: bool) -> int:
     rows = static(root, cfg)
+    for c in cfg["checks"]:
+        if (not only or c["id"] in only) and skipped(root, c) and c.get("pending"):
+            rows.append(("pending", c["id"], "needs " + ", ".join(missing(root, c)) + f": {c['pending']}"))
     if not static_only:
-        todo = [c for c in cfg["checks"] if (not only or c["id"] in only)]
-        for c in todo:
-            if skipped(root, c):
-                rows.append(("skipped", c["id"], "needs " + ", ".join(c["requires"]) + " (not in this tree yet)"))
+        by_id = {c["id"]: c for c in cfg["checks"]}
+        want = set(only or by_id)
+        while True:  # a check run through another needs that other's clean run as its proof
+            more = {by_id[i]["wired_via"] for i in want if i in by_id and by_id[i].get("wired_via")} - want
+            if not more:
+                break
+            want |= more
+        todo = [c for c in cfg["checks"] if c["id"] in want]
         todo = [c for c in todo if not skipped(root, c)]
+        outs: dict = {}
         with cf.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-            for part in ex.map(lambda c: run_check(root, cfg, c, verbose), todo):
+            for part in ex.map(lambda c: run_check(root, cfg, c, verbose, outs), todo):
                 rows.extend(part)
+        rows.extend(proof_problems(cfg, todo, outs))
     width = max([len(r[1]) for r in rows] + [10])
     for status, name, detail in rows:
         print(f"{status:<12} {name:<{width}}  {detail}")
     bad = [r for r in rows if r[0] in BAD]
     n_mut = sum(1 for r in rows if "/" in r[1])
     summary = (f"\n{len(cfg['checks'])} checks, {n_mut} known-bad cases run, "
-               f"{sum(1 for r in rows if r[0] == 'known gap')} known gaps, {len(bad)} problems")
+               f"{sum(1 for r in rows if r[0] == 'known gap')} known gaps, "
+               f"{sum(1 for r in rows if r[0] == 'pending')} checks pending, {len(bad)} problems")
     print(summary)
     step = os.environ.get("GITHUB_STEP_SUMMARY")
     if step:
@@ -322,7 +493,12 @@ def selftest() -> int:
             "sys.exit(0 if v <= LIMIT else 1)\n")
         (repo / "check_other.py").write_text("import sys\nsys.exit(0)\n")
         (repo / "data.txt").write_text("100\n")
+        (repo / "run_all.py").write_text(
+            "import subprocess, sys\nr = subprocess.run([sys.executable, 'check_limit.py'])\n"
+            "print(('ok    ' if r.returncode == 0 else 'FAIL  ') + 'limit check: its own cases')\n"
+            "sys.exit(r.returncode)\n")
         wf = ("on:\n  pull_request:\njobs:\n  a:\n    steps:\n      - run: python3 check_limit.py\n"
+              "      - run: python3 run_all.py\n"
               "      - run: python3 .github/mutation/mutation_guard.py\n")
         (repo / ".github/workflows/ci.yml").write_text(wf)
         for args in (["init", "-q"], ["add", "-A"],
@@ -385,7 +561,64 @@ def selftest() -> int:
              True, "SURVIVED")
         (repo / ".github/workflows/ci.yml").write_text(wf.replace("mutation_guard.py", "other.py"))
         case("the guard itself not in CI: NOT WIRED", base, True, "NOT WIRED")
+        # Missing means red: text in a workflow is not a run.
+        lim = "      - run: python3 check_limit.py\n"
+        # The guard itself runs from its own plain workflow here, so each case is red for the check alone.
+        (repo / ".github/workflows/guard.yml").write_text(
+            "on: [pull_request]\njobs:\n  g:\n    steps:\n      - run: python3 .github/mutation/mutation_guard.py\n")
+        for label, text in (
+                ("the command only in a comment of the run script: NOT WIRED",
+                 wf.replace(lim, "      - run: |\n          # python3 check_limit.py\n          true\n")),
+                ("the step has an 'if:' that may skip it: NOT WIRED",
+                 wf.replace(lim, "      - if: github.event_name == 'push'\n        run: python3 check_limit.py\n")),
+                ("the step has continue-on-error: NOT WIRED",
+                 wf.replace(lim, "      - run: python3 check_limit.py\n        continue-on-error: true\n")),
+                ("the job has an 'if:' that may skip it: NOT WIRED",
+                 wf.replace("  a:\n    steps:", "  a:\n    if: github.actor == 'x'\n    steps:")),
+                ("a path filter that misses the check's source: NOT WIRED",
+                 wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['docs/**']\n")),
+                ("a path filter whose later '!pattern' takes the source back out: NOT WIRED",
+                 wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['**', '!check_*.py']\n")),
+                ("a paths-ignore that ignores the check's source: NOT WIRED",
+                 wf.replace("  pull_request:\n", "  pull_request:\n    paths-ignore: ['check_limit.py']\n")),
+                ("the job has continue-on-error: NOT WIRED",
+                 wf.replace("  a:\n    steps:", "  a:\n    continue-on-error: true\n    steps:"))):
+            (repo / ".github/workflows/ci.yml").write_text(text)
+            case(label, base, True, "NOT WIRED")
+        (repo / ".github/workflows/ci.yml").write_text(
+            wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['check_*.py', 'data.txt', '.github/**']\n"))
+        case("a path filter that covers every source file: wired, green", base, False)
+        (repo / ".github/workflows/ci.yml").write_text(
+            wf.replace("  pull_request:\n", "  pull_request:\n    paths-ignore: ['docs/**']\n"))
+        case("a paths-ignore that leaves the sources in: wired, green", base, False)
+        (repo / ".github/workflows/guard.yml").unlink()
         (repo / ".github/workflows/ci.yml").write_text(wf)
+        parent = {"id": "all", "source": ["run_all.py"], "run": "python3 run_all.py",
+                  "mutants": [{"id": "over", "why": "121 is over", "file": "data.txt", "write": "121\n"}]}
+        child = {**good, "run": "python3 check_limit.py --via", "wired_via": "all"}
+        exempt2 = exempt + [{"path": "run_all.py", "why": "runner"}]
+        case("wired_via without a wired_proof: CONFIG",
+             {**base, "exempt": exempt2, "checks": [parent, child]}, True, "CONFIG")
+        case("wired_via whose parent never prints the proof line: NOT WIRED",
+             {**base, "exempt": exempt2, "checks": [parent, {**child, "wired_proof": "hiring check"}]}, True, "NOT WIRED")
+        case("wired_via whose parent prints an ok line naming it: green",
+             {**base, "exempt": exempt2, "checks": [parent, {**child, "wired_proof": "limit check"}]}, False)
+        (repo / ".github/workflows/guard.yml").write_text(
+            "on: [pull_request]\njobs:\n  g:\n    steps:\n      - run: python3 .github/mutation/mutation_guard.py\n")
+        (repo / ".github/workflows/ci.yml").write_text(
+            wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['run_all.py', 'data.txt']\n"))
+        case("wired_via whose parent's path filter misses the child's source: NOT WIRED",
+             {**base, "exempt": exempt2, "checks": [parent, {**child, "wired_proof": "limit check"}]}, True, "NOT WIRED")
+        (repo / ".github/workflows/guard.yml").unlink()
+        (repo / ".github/workflows/ci.yml").write_text(wf)
+        later = {"id": "later", "source": ["check_later.py"], "requires": ["check_later.py"],
+                 "run": "python3 check_later.py", "mutants": [{"id": "m", "why": "x", "file": "data.txt", "write": "1\n"}]}
+        case("a check whose file has not landed, with no 'pending' note: CONFIG (missing is red)",
+             {**base, "checks": [good, later]}, True, "CONFIG")
+        case("a check whose file has not landed, with a 'pending' note: shown as pending, not red",
+             {**base, "checks": [good, {**later, "pending": "lands with the later PR"}]}, False, "pending")
+        case("a check whose files have landed but still says 'pending': CONFIG",
+             {**base, "checks": [{**good, "requires": ["check_limit.py"], "pending": "x"}]}, True, "CONFIG")
         before = (repo / "data.txt").read_text()
         import io
         import contextlib

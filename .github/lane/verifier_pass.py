@@ -40,11 +40,16 @@ is not a verdict).
       on that commit. Never run by the author.
   verifier_pass.py --check --pr N
       say whether the pull request's head has a valid pass (exit 0) or not (1)
-  verifier_pass.py --audit-recent --days 2
-      every pull request merged in the last DAYS days: if anyone but Dalaun
-      merged it, its merged head had to carry a valid pass. Exit 1 otherwise,
-      so the audit shows red. (A merge made by github-actions starts no push
-      workflow, so the audit runs on a schedule, not on the merge.)
+  verifier_pass.py --audit-recent --since-last-success
+      every pull request merged since the last successful audit (less an hour
+      of overlap; every merge on record if no audit has succeeded yet): if
+      anyone but Dalaun merged it, its merged head had to carry a valid pass.
+      Exit 1 otherwise, so the audit shows red. A missed or failed audit widens
+      the next one instead of leaving merges unaudited (missing means red).
+      (A merge made by github-actions starts no push workflow, so the audit
+      runs on a schedule, not on the merge.)
+  verifier_pass.py --audit-recent --days N
+      the same over the last N days only, for a run by hand.
   verifier_pass.py --selftest
 
 Standard library only. Needs GH_TOKEN and GITHUB_REPOSITORY (or --repo).
@@ -53,6 +58,7 @@ Standard library only. Needs GH_TOKEN and GITHUB_REPOSITORY (or --repo).
 from __future__ import annotations
 
 import argparse
+import calendar
 import json
 import os
 import sys
@@ -213,13 +219,47 @@ def audit_one(repo: str, pr: dict) -> tuple:
     return ok, f"PR #{pr['number']} merged by {merger}: {why}"
 
 
-def audit_recent(repo: str, days: int) -> int:
-    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
-    pulls = api(f"/repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=50")
+AUDIT_WORKFLOW = "lane-audit.yml"
+OVERLAP = 3600  # seconds the next audit reaches back past the last good one
+
+
+def iso(t: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def window_start(runs: list) -> tuple[str, str]:
+    """(since, why) from the audit workflow's runs: the last successful audit less the overlap,
+    or every merge on record when none has succeeded. A failed or missing run never narrows it."""
+    good = sorted(r["created_at"] for r in runs if r.get("conclusion") == "success")
+    if not good:
+        return "1970-01-01T00:00:00Z", "no successful audit on record, so every merge"
+    t = calendar.timegm(time.strptime(good[-1], "%Y-%m-%dT%H:%M:%SZ")) - OVERLAP
+    return iso(t), f"since the last successful audit at {good[-1]}, less an hour"
+
+
+def merged_since(fetch, since: str) -> list:
+    """Every pull request into main merged at or after since. fetch(page) gives one page of closed
+    pull requests, newest update first; pages are read until one ends before since."""
+    out, page = [], 1
+    while True:
+        pulls = fetch(page)
+        out += [p for p in pulls if p.get("merged_at") and p["merged_at"] >= since and p["base"]["ref"] == "main"]
+        if len(pulls) < 100 or pulls[-1]["updated_at"] < since:
+            return out
+        page += 1
+
+
+def audit_recent(repo: str, days: int | None) -> int:
+    if days is None:
+        runs = api(f"/repos/{repo}/actions/workflows/{AUDIT_WORKFLOW}/runs?branch=main&status=success&per_page=20")
+        since, why = window_start(runs.get("workflow_runs", []))
+    else:
+        since, why = iso(time.time() - days * 86400), f"the last {days} days (by hand)"
+    print(f"window: {why} ({since})")
+    pulls = merged_since(lambda page: api(f"/repos/{repo}/pulls?state=closed&sort=updated&direction=desc"
+                                          f"&per_page=100&page={page}"), since)
     bad = 0
     for p in pulls:
-        if not p.get("merged_at") or p["merged_at"] < since or p["base"]["ref"] != "main":
-            continue
         ok, why = audit_one(repo, api(f"/repos/{repo}/pulls/{p['number']}"))
         print(("pass  " if ok else "FAIL  ") + why)
         bad += not ok
@@ -280,6 +320,23 @@ def selftest() -> int:
     ok(bool(real), "the real verifiers list names at least one verifier")
     ok(not (real & WRITER_BADGES), "no badge that writes pull requests is in the real verifiers list")
     ok(all(v.endswith("[bot]") for v in real), "every real verifier is an app, not a person's account")
+
+    # The audit's window: missing means red, so a missed audit widens the next one.
+    runs = [{"created_at": "2026-11-29T21:27:12Z", "conclusion": "success"},
+            {"created_at": "2026-11-30T21:00:00Z", "conclusion": "failure"}]
+    ok(window_start(runs)[0] == "2026-11-29T20:27:12Z",
+       "the window starts at the last successful audit less an hour, not at a failed one")
+    ok(window_start([])[0] == "1970-01-01T00:00:00Z", "no successful audit on record: every merge is audited")
+    ok(window_start([{"created_at": "2026-11-20T00:00:00Z", "conclusion": "success"}])[0] < "2026-11-28",
+       "two missed days: the window still reaches back to the last good audit")
+    pr = lambda n, merged, updated: {"number": n, "merged_at": merged, "updated_at": updated,  # noqa: E731
+                                     "base": {"ref": "main"}}
+    page1 = [pr(i, "2026-11-30T10:00:00Z", "2026-11-30T10:00:00Z") for i in range(100)]
+    page2 = [pr(200, "2026-11-29T22:00:00Z", "2026-11-29T22:00:00Z"), pr(201, None, "2026-11-29T21:00:00Z"),
+             pr(202, "2026-11-01T00:00:00Z", "2026-11-01T00:00:00Z")]
+    got = merged_since(lambda page: [page1, page2][page - 1], "2026-11-29T20:27:12Z")
+    ok(len(got) == 101 and got[-1]["number"] == 200,
+       "more than one page of merges in the window: every page is read, nothing before the window")
     print(f"\n{fails} failed")
     return 1 if fails else 0
 
@@ -297,7 +354,9 @@ def main() -> int:
     ap.add_argument("--post", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--audit-recent", action="store_true")
-    ap.add_argument("--days", type=int, default=2)
+    ap.add_argument("--days", type=int, default=None)
+    ap.add_argument("--since-last-success", action="store_true",
+                    help="audit every merge since the last successful audit (the default when --days is not given)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:

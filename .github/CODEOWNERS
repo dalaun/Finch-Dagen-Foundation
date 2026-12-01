@@ -21,3 +21,6 @@
 # Back in Dalaun's lane, inside the folder above: the answer-key facts the
 # engine is graded against.
 /rehearsal/synthetic/structure-cases-facts.json     @dalaun
+# The rehearsal scorecard's grader: the team-score gate grades every pull request
+# with main's copy, so a loosened grader would score everyone after it (2026-12-01).
+/rehearsal/synthetic/scorecard.py                   @dalaun

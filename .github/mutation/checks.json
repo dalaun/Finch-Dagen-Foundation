@@ -262,6 +262,7 @@
    ],
    "run": "python3 rehearsal/synthetic/grantor_check.py --selftest",
    "wired_via": "rehearsal-selftest",
+   "wired_proof": "grantor trust check: its own cases",
    "mutants": [
     {
      "id": "673a-five-to-six",
@@ -314,6 +315,7 @@
    ],
    "run": "python3 rehearsal/synthetic/scorecard.py --selftest",
    "wired_via": "rehearsal-selftest",
+   "wired_proof": "goal scorecard: a passing and a failing fixture",
    "mutants": [
     {
      "id": "founder-trustee-any-status",
@@ -363,6 +365,7 @@
    ],
    "run": "python3 tests/rehearsal/packet_scorecard.py --selftest",
    "wired_via": "pinned",
+   "wired_proof": "packet scorecard's own cases pass",
    "mutants": [
     {
      "id": "packet-A-no-flag",
@@ -399,6 +402,22 @@
    "run": "python3 .github/lane/lane_guard.py --selftest",
    "mutants": [
     {
+     "id": "scorecard-grader-in-agent-lane",
+     "why": "the rehearsal scorecard's grader stays in Dalaun's lane",
+     "edits": [
+      {
+       "file": ".github/CODEOWNERS",
+       "find": "/rehearsal/synthetic/scorecard.py                   @dalaun\n",
+       "replace": ""
+      },
+      {
+       "file": ".github/lane/approvals",
+       "find": "owner        /rehearsal/synthetic/scorecard.py                  -\n",
+       "replace": ""
+      }
+     ]
+    },
+    {
      "id": "owner-files-pass",
      "why": "a pull request touching Dalaun's files must go to his lane",
      "file": ".github/lane/lane_guard.py",
@@ -428,6 +447,20 @@
    ],
    "run": "python3 .github/lane/verifier_pass.py --selftest",
    "mutants": [
+    {
+     "id": "window-from-failed-audit",
+     "why": "the audit window starts at the last successful audit, never a failed one",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if r.get(\"conclusion\") == \"success\"",
+     "replace": "if r"
+    },
+    {
+     "id": "one-page-only",
+     "why": "every page of merges in the window is read",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if len(pulls) < 100 or pulls[-1][\"updated_at\"] < since:",
+     "replace": "if True:"
+    },
     {
      "id": "failed-status-counts",
      "why": "a verifier status that failed must not count as a pass",
@@ -521,6 +554,8 @@
    ],
    "run": "python3 rehearsal/synthetic/declared_plan.py --selftest",
    "wired_via": "rehearsal-selftest",
+   "wired_proof": "declared plan check",
+   "pending": "lands with the accountable-plan, substance and hiring pull request, which must also make rehearsal_run.py --selftest print an ok line naming 'declared plan check'",
    "mutants": [
     {
      "id": "early-advance-ok",
@@ -548,6 +583,8 @@
    ],
    "run": "python3 rehearsal/synthetic/substance.py --selftest",
    "wired_via": "rehearsal-selftest",
+   "wired_proof": "substance check",
+   "pending": "lands with the accountable-plan, substance and hiring pull request, which must also make rehearsal_run.py --selftest print an ok line naming 'substance check'",
    "mutants": [
     {
      "id": "tax-only-step-passes",
@@ -568,6 +605,8 @@
    ],
    "run": "python3 rehearsal/synthetic/hiring.py --selftest",
    "wired_via": "rehearsal-selftest",
+   "wired_proof": "hiring check",
+   "pending": "lands with the accountable-plan, substance and hiring pull request, which must also make rehearsal_run.py --selftest print an ok line naming 'hiring check'",
    "mutants": [
     {
      "id": "household-staff-arms-length",
@@ -593,6 +632,55 @@
    "run": "python3 .github/mutation/mutation_guard.py --selftest",
    "mutants": [
     {
+     "id": "negated-path-ignored",
+     "why": "a later '!pattern' in a path filter takes a file back out, as GitHub reads it",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "took = not neg",
+     "replace": "took = True"
+    },
+    {
+     "id": "job-continue-on-error-ignored",
+     "why": "a job with continue-on-error lets a red check pass",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif job.get(\"continue-on-error\") not in (None, False):",
+     "replace": "elif False:"
+    },
+    {
+     "id": "child-sources-dropped",
+     "why": "a check run through another needs its own sources inside the other's path filter",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "list(check.get(\"source\", [])) + list(more)",
+     "replace": "list(check.get(\"source\", []))"
+    },
+    {
+     "id": "step-if-ignored",
+     "why": "a step with an 'if:' that may skip it is not proof the check runs",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif st.get(\"if\") is not None and str(st[\"if\"]).strip() not in ALWAYS_IF:",
+     "replace": "elif False:"
+    },
+    {
+     "id": "comment-counts-as-run",
+     "why": "a command in a comment line is not a run",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "if not ln.strip().startswith(\"#\")",
+     "replace": "if True"
+    },
+    {
+     "id": "proof-not-required",
+     "why": "a check run through another counts only when the other printed its proof line",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif not re.search(r\"^\\s*ok\\b.*\" + re.escape(proof), out, re.M | re.I):",
+     "replace": "elif False:"
+    },
+    {
+     "id": "missing-file-silently-green",
+     "why": "a check whose file is missing, with no pending note, must be red",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "            if not c.get(\"pending\"):\n                probs.append",
+     "replace": "            if False:\n                probs.append"
+    },
+    {
      "id": "survivor-ignored",
      "why": "the guard must go red when a mutant survives",
      "file": ".github/mutation/mutation_guard.py",
@@ -609,6 +697,69 @@
    "run": "python3 .github/team-score/team_score.py --selftest",
    "timeout": 900,
    "mutants": [
+    {
+     "id": "name-numbers-merged",
+     "why": "SK1 and SK3 are two cases; a number inside a case's name is kept",
+     "file": ".github/team-score/team_score.py",
+     "find": "NUMBER = re.compile(r\"(?<![A-Za-z_])\\d+(?:\\.\\d+)?(?![A-Za-z_\\d])\")",
+     "replace": "NUMBER = re.compile(r\"\\d+\")"
+    },
+    {
+     "id": "same-line-cases-merged",
+     "why": "two cases that print the same line are two cases, so dropping one is a drop",
+     "file": ".github/team-score/team_score.py",
+     "find": "found.add(key if seen[key] == 1 else f\"{key} (copy {seen[key]})\")",
+     "replace": "found.add(key)"
+    },
+    {
+     "id": "force-push-ignored",
+     "why": "a force-push back to an older commit after the label is a new push, so the label no longer counts",
+     "file": ".github/team-score/team_score.py",
+     "find": "    if pushed_at and moved_at and moved_at > pushed_at:\n        pushed_at = moved_at",
+     "replace": "    moved_at = moved_at"
+    },
+    {
+     "id": "stale-label-honored",
+     "why": "the owner's label counts only when it was put on after the latest push",
+     "file": ".github/team-score/team_score.py",
+     "find": "if labeled_at <= pushed_at:",
+     "replace": "if False:"
+    },
+    {
+     "id": "cases-counted-not-checked",
+     "why": "a known-bad case weakened in place (same id, same count) must read as a drop",
+     "file": ".github/team-score/team_score.py",
+     "find": "return hashlib.sha256(body.encode()).hexdigest()[:10]",
+     "replace": "return \"same\""
+    },
+    {
+     "id": "selftest-cases-counted",
+     "why": "a self-test case swapped for another (same count) must read as a drop",
+     "file": ".github/team-score/team_score.py",
+     "find": "return found or {\"(green, prints no cases)\"}",
+     "replace": "return {str(len(found))} if found else {\"(green, prints no cases)\"}"
+    },
+    {
+     "id": "sibling-clash-ignored",
+     "why": "two open pull requests adding one question number for different questions must be red",
+     "file": ".github/team-score/team_score.py",
+     "find": "if n in theirs and n not in main_q and theirs[n] != title:",
+     "replace": "if False:"
+    },
+    {
+     "id": "gate-skipped-on-failed-label-check",
+     "why": "the gate must run even when the label check fails; a skipped required check counts as passing",
+     "file": ".github/workflows/team-score.yml",
+     "find": "    if: ${{ !cancelled() }}\n",
+     "replace": ""
+    },
+    {
+     "id": "ok-from-failed-label-check",
+     "why": "the owner's OK counts only when the label check succeeded",
+     "file": ".github/workflows/team-score.yml",
+     "find": "needs.owner-ok.result == 'success' && ",
+     "replace": ""
+    },
     {
      "id": "count-drop-ignored",
      "why": "a team score count going down must turn the gate red",

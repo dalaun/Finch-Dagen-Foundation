@@ -16,6 +16,7 @@ permissions:
   contents: read
   pull-requests: read
   statuses: read
+  actions: read          # when the last audit succeeded: a missed audit widens the next one
 
 jobs:
   lane-audit:
@@ -27,7 +28,7 @@ jobs:
           persist-credentials: false
       - name: Verifier pass's own cases
         run: python3 .github/lane/verifier_pass.py --selftest
-      - name: Every merge in the last two days was Dalaun's or carried a valid verifier pass
+      - name: Every merge since the last good audit was Dalaun's or carried a valid verifier pass
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 .github/lane/verifier_pass.py --audit-recent --days 2
+        run: python3 .github/lane/verifier_pass.py --audit-recent --since-last-success
