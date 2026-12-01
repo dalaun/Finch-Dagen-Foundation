@@ -130,7 +130,9 @@ jobs:
               .verifier-out/verdict.txt  one word: PASS, PASS+NOTES or FAIL
               .verifier-out/note.txt     one line; required for PASS+NOTES and FAIL
               .verifier-out/report.md    the full commit ${{ needs.who.outputs.sha }}, each command you ran with its
-                              result, and what you found
+                              result, and what you found; and for each check case the pull request
+                              adds, one line: KB: <the case's message> -- RED <the input or edit that
+                              broke it> (break it on a copy, see it go red, then restore it)
             FAIL only for a result a user of the rehearsal would get wrong, a failed check or a shipped doc
             that is wrong. Never merge, approve, push or comment.
           claude_args: >-
