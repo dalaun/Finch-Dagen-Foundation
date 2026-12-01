@@ -521,19 +521,23 @@ def main() -> int:
     ap.add_argument("--report", help="file with the verifier's full report (required to post)")
     ap.add_argument("--asked-by", default="", help="the login that dispatched the verifier run")
     ap.add_argument("--post", action="store_true")
+    ap.add_argument("--kb-lines", action="store_true",
+                    help="print the KB lines this pull request needs, for the verifier to fill in")
+    ap.add_argument("--kb-check", action="store_true",
+                    help="with --report: say whether the report's KB lines would let a pass through (posts nothing)")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--audit-recent", action="store_true")
     ap.add_argument("--days", type=int, default=None)
     ap.add_argument("--since-last-success", action="store_true",
                     help="audit every merge since the last successful audit (the default when --days is not given)")
-    ap.add_argument("--kb-lines", action="store_true",
-                    help="print the KB lines this pull request needs, for the verifier to fill in")
-    ap.add_argument("--kb-check", action="store_true",
-                    help="with --report: say whether the report's KB lines would let a pass through (posts nothing)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
+    if a.audit_recent:
+        return audit_recent(a.repo, a.days)
+    if a.check:
+        return check(a.repo, a.pr)
     if a.kb_lines:
         print("\n".join(kb_lines(new_cases(pr_files(a.repo, a.pr)))) or "# this pull request adds no check case")
         return 0
@@ -542,10 +546,6 @@ def main() -> int:
             print("REFUSE  --kb-check needs --report <file> (missing means red)")
             return 1
         return kb_report(new_cases(pr_files(a.repo, a.pr)), Path(a.report).read_text())
-    if a.audit_recent:
-        return audit_recent(a.repo, a.days)
-    if a.check:
-        return check(a.repo, a.pr)
     if a.post:
         report = Path(a.report).read_text() if a.report else ""
         return post(a.repo, a.pr, a.sha or "", a.login or "", a.verdict.upper(), a.note, report, a.asked_by)
