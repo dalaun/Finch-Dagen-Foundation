@@ -174,9 +174,14 @@ def workflow_runs(root: Path, wf_dir: str) -> dict[str, dict]:
     return out
 
 
+def script_lines(run: str) -> list[str]:
+    """A step's run script without its comment lines (the one place comments are dropped)."""
+    return [ln for ln in run.splitlines() if not ln.strip().startswith("#")]
+
+
 def script(run: str) -> str:
-    """A step's run script without its comment lines."""
-    return norm(" ".join(ln for ln in run.splitlines() if not ln.strip().startswith("#")))
+    """A step's run script without its comment lines, on one line."""
+    return norm(" ".join(script_lines(run)))
 
 
 def gh_glob(pat: str) -> re.Pattern:
@@ -227,9 +232,9 @@ ASSIGN = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"[^\"]*\"|\S*)\s+)+
 def logical_lines(run: str) -> list[str]:
     """A run script's lines, continuation lines joined and comment lines dropped."""
     out, cur = [], ""
-    for ln in run.splitlines():
+    for ln in script_lines(run):
         s = ln.strip()
-        if not cur and (not s or s.startswith("#")):
+        if not cur and not s:
             continue
         if s.endswith("\\"):
             cur += s[:-1] + " "
@@ -306,16 +311,17 @@ def trigger_problem(filt: dict) -> str | None:
     return None
 
 
-def job_gate(jobs: dict, jname: str, seen: tuple = ()) -> str | None:
-    """Why this job may be skipped or its red not count, through every job it needs; None if it always runs."""
+def job_gate(jobs: dict, jname: str, seen: tuple = (), own: bool = True) -> str | None:
+    """Why this job may be skipped or its red not count, through every job it needs; None if it always runs.
+    own=False skips the job's own 'if:' and continue-on-error (step_runs checks those itself)."""
     job = jobs.get(jname)
     if not isinstance(job, dict):
         return f"it needs job {jname}, which is not in the workflow"
     if jname in seen:
         return f"job {jname} needs itself"
-    if job.get("if") is not None and str(job["if"]).strip() not in ALWAYS_IF:
+    if own and job.get("if") is not None and str(job["if"]).strip() not in ALWAYS_IF:
         return f"job {jname} has 'if: {job['if']}', so it may not run"
-    if job.get("continue-on-error") not in (None, False):
+    if own and job.get("continue-on-error") not in (None, False):
         return f"job {jname} has continue-on-error, so red would not count"
     needs = job.get("needs") or []
     for n in ([needs] if isinstance(needs, str) else needs):
@@ -353,8 +359,8 @@ def step_runs(wf: dict, cmd: str, sources: list[str] | None) -> tuple[bool, str]
                 why = f"job {jname} has 'if: {job['if']}', so it may not run"
             elif job.get("continue-on-error") not in (None, False):
                 why = f"job {jname} has continue-on-error, so red would not count"
-            elif job_gate(jobs, jname):
-                why = job_gate(jobs, jname)
+            elif job_gate(jobs, jname, own=False):
+                why = job_gate(jobs, jname, own=False)
             elif st.get("if") is not None and str(st["if"]).strip() not in ALWAYS_IF:
                 why = f"its step in job {jname} has 'if: {st['if']}', so it may not run"
             elif st.get("continue-on-error") not in (None, False):
@@ -763,6 +769,8 @@ def selftest() -> int:
         for label, text in (
                 ("the command only in a comment of the run script: NOT WIRED",
                  wf.replace(lim, "      - run: |\n          # python3 check_limit.py\n          true\n")),
+                ("the command after a ';' in a comment line: NOT WIRED",
+                 wf.replace(lim, "      - run: |\n          # see notes; python3 check_limit.py\n          true\n")),
                 ("the step has an 'if:' that may skip it: NOT WIRED",
                  wf.replace(lim, "      - if: github.event_name == 'push'\n        run: python3 check_limit.py\n")),
                 ("the step has continue-on-error: NOT WIRED",
