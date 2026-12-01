@@ -571,7 +571,7 @@
    ],
    "run": "python3 rehearsal/synthetic/declared_plan.py --selftest",
    "wired_via": "rehearsal-selftest",
-   "wired_proof": "declared plan check",
+   "wired_proof": "declared_plan.py --selftest passes",
    "mutants": [
     {
      "id": "early-advance-ok",
@@ -599,7 +599,7 @@
    ],
    "run": "python3 rehearsal/synthetic/substance.py --selftest",
    "wired_via": "rehearsal-selftest",
-   "wired_proof": "substance check",
+   "wired_proof": "substance.py --selftest passes",
    "mutants": [
     {
      "id": "tax-only-step-passes",
@@ -620,7 +620,7 @@
    ],
    "run": "python3 rehearsal/synthetic/hiring.py --selftest",
    "wired_via": "rehearsal-selftest",
-   "wired_proof": "hiring check",
+   "wired_proof": "hiring.py --selftest passes",
    "mutants": [
     {
      "id": "household-staff-arms-length",

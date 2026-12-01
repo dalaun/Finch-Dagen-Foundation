@@ -734,12 +734,9 @@ def selftest() -> int:
         ok(True, "management company: an unknown tax form is refused")
     # The declared-plan, substance and hiring checks carry their own self-tests;
     # CI reaches them through this one, so a loosened rule there turns this red.
-    # Each ok line names its check ("declared plan check"), which is the mutation guard's proof
-    # that CI really runs it (checks.json wired_proof).
-    for mod, name in (("declared_plan.py", "declared plan check"), ("substance.py", "substance check"),
-                      ("hiring.py", "hiring check")):
+    for mod in ("declared_plan.py", "substance.py", "hiring.py"):
         r = subprocess.run([sys.executable, str(HERE / mod), "--selftest"], cwd=HERE, capture_output=True, text=True)
-        ok(r.returncode == 0, f"{name}: {mod} --selftest passes")
+        ok(r.returncode == 0, f"{mod} --selftest passes")
         if r.returncode:
             print("\n".join(l for l in r.stdout.splitlines() if l.startswith("FAIL")))
     print(f"\n{fails} failed")
