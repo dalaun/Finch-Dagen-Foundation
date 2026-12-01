@@ -28,7 +28,7 @@ An agent changes only agent-lane files (`.github/CODEOWNERS`, `.github/lane/READ
 
 ### A new check proves it can fail
 
-A pull request that adds a check case shows that case red on a known-bad input before it counts. The verifier's report gives each new case a `KB:` line naming its red run, and `Verifier pass` refuses a pass without one (`.github/lane/verifier_pass.py`).
+A pull request that adds a check case shows that case red on a known-bad input before it counts. The verifier's report gives each new case a `KB:` line naming its red run, and `Verifier pass` refuses a pass without one (`.github/lane/verifier_pass.py`). `verifier_pass.py --kb-lines --pr N` prints the lines to fill in, and `--kb-check` tries a report before it is sent.
 
 ### What waits for Dalaun
 

@@ -179,11 +179,41 @@ def new_cases(files: list) -> list:
     return out
 
 
+# What --kb-lines prints after each case. A line still holding it was never filled in, so it never counts.
+NOT_RUN = "not run yet"
+
+
 def unproven(cases: list, report: str) -> list:
-    """The cases with no report line that starts 'KB:', names the case and says RED."""
+    """The cases with no report line that starts 'KB:', names the case and says RED. A line --kb-lines
+    printed and the verifier never filled in (it still says 'not run yet') does not count."""
     kb = [ln.strip().lstrip("-*> ").strip() for ln in report.splitlines()]
-    kb = [ln for ln in kb if ln.startswith("KB:") and re.search(r"\bRED\b", ln)]
+    kb = [ln for ln in kb if ln.startswith("KB:") and re.search(r"\bRED\b", ln) and NOT_RUN not in ln]
     return [(f, n, k) for f, n, k in cases if k is None or not any(k in ln for ln in kb)]
+
+
+def kb_lines(cases: list) -> list:
+    """The KB lines a verifier fills in, one per new case. Pasted unfilled, each is refused."""
+    out = []
+    for f, n, k in cases:
+        if k is None:
+            out.append(f"# {f}: GitHub sent no patch, so its cases can't be listed. Read the file at the "
+                       "head commit; a pass is refused until GitHub sends the patch (missing means red).")
+        else:
+            out.append(f"KB: {k} -- {NOT_RUN} ({f}:{n}). Break this case on purpose, rerun its check, see it "
+                       "fail, then replace this part with: RED <what you broke> <the line it printed>")
+    return out
+
+
+def kb_report(cases: list, report: str) -> int:
+    """Dry run of the rule post() applies to a pass: 0 if every new case has a filled-in KB line."""
+    missing = unproven(cases, report)
+    if not missing:
+        print(f"ok    all {len(cases)} new check case(s) have a KB line that says RED")
+        return 0
+    print(f"REFUSE  {len(missing)} of {len(cases)} new check case(s) have no filled-in KB line:")
+    for f, n, k in missing[:20]:
+        print(f"          {f}:{n}  " + (k if k is not None else "GitHub sent no patch (missing means red)"))
+    return 1
 
 
 def pr_files(repo: str, number: int) -> list:
@@ -393,6 +423,20 @@ def known_bad_selftest(ok) -> None:
     ok(new_cases([{"filename": "x.py", "status": "modified", "patch": "@@ -1 +1,2 @@\n+ok(t)"}])
        == [("x.py", 1, "x.py:1")], "known-bad: a case with no message is named by file and line")
     ok(unproven([], "") == [], "known-bad: a pull request that adds no check case needs no KB line")
+    # The verifier's own steps, end to end: print the lines, paste them unfilled, then fill them in.
+    template = kb_lines(got)
+    ok(len(template) == 3 and all(ln.startswith("KB: ") for ln in template),
+       "kb-lines: one KB line printed per new case")
+    pasted = "Head abc.\n" + "\n".join(template)
+    ok(kb_report(got, pasted) == 1 and len(unproven(got, pasted)) == 3,
+       "kb-lines: a report with the printed lines pasted but not filled in: refused")
+    ok(len(unproven(got, pasted.replace(f"-- {NOT_RUN}", "-- RED " + NOT_RUN, 1))) == 3,
+       "kb-lines: RED typed in front of the unfilled words still counts as not run")
+    filled = "\n".join(ln.split(" -- ")[0] + " -- RED with its input broken, the check printed FAIL"
+                       for ln in template)
+    ok(kb_report(got, "Head abc.\n" + filled) == 0, "kb-lines: the same lines filled in with RED: pass allowed")
+    ok(kb_lines(new_cases(big))[0].startswith("# ") and kb_report(new_cases(big), filled) == 1,
+       "kb-lines: a file GitHub sent no patch for prints a warning, not a fillable line, and stays refused")
 
 
 
@@ -481,10 +525,22 @@ def main() -> int:
     ap.add_argument("--days", type=int, default=None)
     ap.add_argument("--since-last-success", action="store_true",
                     help="audit every merge since the last successful audit (the default when --days is not given)")
+    ap.add_argument("--kb-lines", action="store_true",
+                    help="print the KB lines this pull request needs, for the verifier to fill in")
+    ap.add_argument("--kb-check", action="store_true",
+                    help="with --report: say whether the report's KB lines would let a pass through (posts nothing)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
+    if a.kb_lines:
+        print("\n".join(kb_lines(new_cases(pr_files(a.repo, a.pr)))) or "# this pull request adds no check case")
+        return 0
+    if a.kb_check:
+        if not a.report:
+            print("REFUSE  --kb-check needs --report <file> (missing means red)")
+            return 1
+        return kb_report(new_cases(pr_files(a.repo, a.pr)), Path(a.report).read_text())
     if a.audit_recent:
         return audit_recent(a.repo, a.days)
     if a.check:

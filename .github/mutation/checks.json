@@ -486,8 +486,8 @@
      "id": "kb-red-not-required",
      "why": "a KB line must say RED: a case never seen red does not count as proven",
      "file": ".github/lane/verifier_pass.py",
-     "find": "kb = [ln for ln in kb if ln.startswith(\"KB:\") and re.search(r\"\\bRED\\b\", ln)]",
-     "replace": "kb = [ln for ln in kb if ln.startswith(\"KB:\")]",
+     "find": "kb = [ln for ln in kb if ln.startswith(\"KB:\") and re.search(r\"\\bRED\\b\", ln) and NOT_RUN not in ln]",
+     "replace": "kb = [ln for ln in kb if ln.startswith(\"KB:\") and NOT_RUN not in ln]",
      "expect": "FAIL  known-bad: a KB line that never says RED"
     },
     {
@@ -505,6 +505,22 @@
      "find": "            for nxt in added[i + 1:i + 4]:",
      "replace": "            for nxt in added[i + 1:i + 1]:",
      "expect": "FAIL  known-bad: added ok/expect cases found"
+    },
+    {
+     "id": "kb-unfilled-counts",
+     "why": "a KB line --kb-lines printed and nobody filled in is not a red run",
+     "file": ".github/lane/verifier_pass.py",
+     "find": " and NOT_RUN not in ln]",
+     "replace": "]",
+     "expect": "FAIL  kb-lines: RED typed in front of the unfilled words"
+    },
+    {
+     "id": "kb-check-always-ok",
+     "why": "the dry run must refuse a report the real post would refuse",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    missing = unproven(cases, report)\n    if not missing:",
+     "replace": "    missing = []\n    if not missing:",
+     "expect": "FAIL  kb-lines: a report with the printed lines pasted but not filled in"
     }
    ]
   },
