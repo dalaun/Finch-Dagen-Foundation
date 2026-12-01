@@ -441,6 +441,23 @@
    ]
   },
   {
+   "id": "lane-audit-fresh",
+   "source": [
+    ".github/lane/verifier_pass.py"
+   ],
+   "run": "python3 .github/lane/verifier_pass.py --selftest",
+   "wired": "python3 .github/lane/verifier_pass.py --audit-fresh",
+   "mutants": [
+    {
+     "id": "stale-audit-ok",
+     "why": "a lane audit that last succeeded 37 hours ago means the audit stopped: red (Grokbot H6)",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if age > hours:\n",
+     "replace": "    if age > hours * 100:\n"
+    }
+   ]
+  },
+  {
    "id": "verifier-pass",
    "source": [
     ".github/lane/verifier_pass.py"
@@ -555,7 +572,6 @@
    "run": "python3 rehearsal/synthetic/declared_plan.py --selftest",
    "wired_via": "rehearsal-selftest",
    "wired_proof": "declared plan check",
-   "pending": "lands with the accountable-plan, substance and hiring pull request, which must also make rehearsal_run.py --selftest print an ok line naming 'declared plan check'",
    "mutants": [
     {
      "id": "early-advance-ok",
@@ -584,7 +600,6 @@
    "run": "python3 rehearsal/synthetic/substance.py --selftest",
    "wired_via": "rehearsal-selftest",
    "wired_proof": "substance check",
-   "pending": "lands with the accountable-plan, substance and hiring pull request, which must also make rehearsal_run.py --selftest print an ok line naming 'substance check'",
    "mutants": [
     {
      "id": "tax-only-step-passes",
@@ -606,7 +621,6 @@
    "run": "python3 rehearsal/synthetic/hiring.py --selftest",
    "wired_via": "rehearsal-selftest",
    "wired_proof": "hiring check",
-   "pending": "lands with the accountable-plan, substance and hiring pull request, which must also make rehearsal_run.py --selftest print an ok line naming 'hiring check'",
    "mutants": [
     {
      "id": "household-staff-arms-length",
@@ -631,6 +645,90 @@
    ],
    "run": "python3 .github/mutation/mutation_guard.py --selftest",
    "mutants": [
+    {
+     "id": "or-true-counts-as-run",
+     "why": "a step that runs a check with '|| true' after it is not wired: the || swallows red (Grokbot H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif re.search(r\"\\|\\|\", ln[ln.index(cmd):]):",
+     "replace": "elif False:"
+    },
+    {
+     "id": "exit-before-counts-as-run",
+     "why": "an 'exit 0' before a check's command ends the script first, so the check never runs (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "if re.match(r\"^(exit|return)\\b\", ln) and not depth:",
+     "replace": "if False:"
+    },
+    {
+     "id": "echo-text-counts-as-run",
+     "why": "a check's command only inside an echo or a quote is text, not a run (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "if not head.startswith(cmd):",
+     "replace": "if False:"
+    },
+    {
+     "id": "if-block-counts-as-run",
+     "why": "a check's command inside an if block may never run (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif depth:\n",
+     "replace": "elif False:\n"
+    },
+    {
+     "id": "set-plus-e-ignored",
+     "why": "'set +e' before a check's command lets its red pass (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "if re.search(r\"\\bset\\s+(\\+e|\\+o\\s+errexit)\\b\", ln):",
+     "replace": "if False:"
+    },
+    {
+     "id": "custom-shell-ignored",
+     "why": "a step shell without exit-on-error ('bash {0}') lets a red command pass (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "if shell is not None and str(shell).strip() not in (\"bash\", \"sh\"):",
+     "replace": "if False:"
+    },
+    {
+     "id": "trigger-types-ignored",
+     "why": "a pull-request trigger limited to 'closed' never runs on a push (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "        if lost:\n",
+     "replace": "        if False:\n"
+    },
+    {
+     "id": "trigger-branch-ignored",
+     "why": "a pull-request trigger for a branch that isn't main never runs here (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "            if not took:\n                return \"its pull-request trigger's 'branches'",
+     "replace": "            if False:\n                return \"its pull-request trigger's 'branches'"
+    },
+    {
+     "id": "needs-chain-ignored",
+     "why": "a job that needs a job that never runs is skipped too, and nothing goes red (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "why = job_gate(jobs, str(n), seen + (jname,))",
+     "replace": "why = None"
+    },
+    {
+     "id": "main-case-not-rerun",
+     "why": "a known-bad case weakened in place is judged against main's version of it (Grokbot H2)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "for m in old or []:",
+     "replace": "for m in []:"
+    },
+    {
+     "id": "dropped-check-ignored",
+     "why": "a check on main dropped from checks.json while its files remain is red (H2)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "            rows.append((\"dropped?\", bc[\"id\"], json.dumps(bc.get(\"source\", []))))",
+     "replace": "            pass"
+    },
+    {
+     "id": "no-main-is-green",
+     "why": "main's checks.json that can't be read is red, not a skipped comparison (H2)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "rows.append((\"BASE\", \"-\",",
+     "replace": "rows.append((\"note\", \"-\","
+    },
     {
      "id": "negated-path-ignored",
      "why": "a later '!pattern' in a path filter takes a file back out, as GitHub reads it",
@@ -697,6 +795,55 @@
    "run": "python3 .github/team-score/team_score.py --selftest",
    "timeout": 900,
    "mutants": [
+    {
+     "id": "verdict-step-text-only",
+     "why": "the gate's verdict step must really run main's gate, not just hold its text (Grokbot H1)",
+     "file": ".github/team-score/team_score.py",
+     "find": "        if not ran:\n",
+     "replace": "        if False:\n"
+    },
+    {
+     "id": "owner-ok-expr-loose",
+     "why": "OWNER_OK must be exactly 'the label check succeeded and said ok' (H1)",
+     "file": ".github/team-score/team_score.py",
+     "find": "if \" \".join(str(st[\"env\"][\"OWNER_OK\"]).split()) != OWNER_OK_EXPR:",
+     "replace": "if False:"
+    },
+    {
+     "id": "ok-set-by-hand",
+     "why": "only main's gate may set ok in the label check, never 'ok=true' by hand (H1)",
+     "file": ".github/team-score/team_score.py",
+     "find": "if re.match(r\"^ok=\", seg) and seg not in (\"ok=false\", OK_FROM_GATE):",
+     "replace": "if False:"
+    },
+    {
+     "id": "push-time-any-branch",
+     "why": "the push time is this pull request's own first run for the commit, every page (Grokbot H3)",
+     "file": ".github/team-score/team_score.py",
+     "find": "if not (\"--paginate\" in runs and \"event=pull_request\" in runs and \".number == $PR\" in runs):",
+     "replace": "if False:"
+    },
+    {
+     "id": "push-time-workflow-any-branch",
+     "why": "the gate's workflow must date the push by this pull request's own runs (H3)",
+     "file": ".github/workflows/team-score.yml",
+     "find": "--paginate \"repos/$REPO/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100\"",
+     "replace": "\"repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=100\""
+    },
+    {
+     "id": "red-on-main-scores-none",
+     "why": "a self-test red on main is unmeasured, not 'no cases' (Grokbot H4)",
+     "file": ".github/team-score/team_score.py",
+     "find": "        if on_main and code:\n",
+     "replace": "        if False:\n"
+    },
+    {
+     "id": "citations-masked",
+     "why": "674(b)(6) and 674(b)(7) are two cases, not one (Grokbot H5)",
+     "file": ".github/team-score/team_score.py",
+     "find": "return m[0] if after == \"(\" or (before == \"(\" and after == \")\") else \"#\"",
+     "replace": "return \"#\""
+    },
     {
      "id": "name-numbers-merged",
      "why": "SK1 and SK3 are two cases; a number inside a case's name is kept",

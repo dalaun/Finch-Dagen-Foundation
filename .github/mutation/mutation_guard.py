@@ -25,6 +25,12 @@ then runs the check. The guard is red when:
                entry and not exempt, so it has no known-bad case
   KILLED       a mutant marked "pending" (a known gap, with the fix named) is
                now caught: drop "pending" so the gap stays closed
+  WEAKENED     a known-bad case on main was changed or dropped here, and main's
+               version of it now survives on this tree: the check got weaker. A
+               case whose text is gone here is "retired", not red (the code moved)
+  DROPPED      a check on main is gone from checks.json while its files remain
+  BASE         main's checks.json cannot be read, so a case weakened in place
+               cannot be ruled out
 
 Analogy: a smoke detector test button. Pressing it proves the alarm can
 sound. This guard presses every button on every pull request.
@@ -34,6 +40,8 @@ sound. This guard presses every button on every pull request.
   python3 .github/mutation/mutation_guard.py --only ID[,ID]  some checks
   python3 .github/mutation/mutation_guard.py --list          inventory table
   python3 .github/mutation/mutation_guard.py --selftest      the guard's own known-bad cases
+  --base REF   the main to compare known-bad cases with (default HEAD^1: on a pull request
+               the merge commit's first parent, which is main)
 
 Each check runs in its own throwaway git worktree of HEAD, so the real
 checkout is never edited. Standard library plus PyYAML (reading a workflow's
@@ -85,6 +93,45 @@ def sh(cmd, cwd, timeout=None, env=None):
 
 def norm(s: str) -> str:
     return " ".join(s.split())
+
+
+def fingerprint(m: dict) -> str:
+    """A known-bad case by its content (everything but the plain-words 'why'); same as the team-score gate."""
+    import hashlib
+    body = json.dumps({k: v for k, v in m.items() if k != "why"}, sort_keys=True)
+    return hashlib.sha256(body.encode()).hexdigest()[:10]
+
+
+def load_base(root: Path, config: Path, ref: str) -> dict:
+    """{"cfg": main's checks.json} or {"error": why}. Missing means red: no base, no green."""
+    try:
+        rel = config.resolve().relative_to(root.resolve())
+    except ValueError:
+        return {"error": f"{config} is not inside {root}"}
+    r = subprocess.run(["git", "show", f"{ref}:{rel.as_posix()}"], cwd=root, capture_output=True, text=True)
+    if r.returncode:
+        return {"error": f"git show {ref}:{rel.as_posix()} failed: {r.stderr.strip()[:200]}"}
+    try:
+        return {"cfg": json.loads(r.stdout)}
+    except ValueError as e:
+        return {"error": f"main's checks.json at {ref} is not valid JSON: {e}"}
+
+
+def main_cases(cfg: dict, base: dict) -> tuple[dict, list]:
+    """check id -> main's live known-bad cases this tree no longer has (by content), and rows for checks
+    main has that are gone here."""
+    here = {c["id"]: c for c in cfg["checks"]}
+    old, rows = {}, []
+    for bc in base["cfg"].get("checks", []):
+        c = here.get(bc["id"])
+        if c is None:
+            rows.append(("dropped?", bc["id"], json.dumps(bc.get("source", []))))
+            continue
+        live = {fingerprint(m) for m in c.get("mutants", []) if not m.get("pending")}
+        gone = [m for m in bc.get("mutants", []) if not m.get("pending") and fingerprint(m) not in live]
+        if gone:
+            old[bc["id"]] = gone
+    return old, rows
 
 
 # ------------------------------------------------------------------ static checks
@@ -172,10 +219,119 @@ def filter_takes(filt: dict, src: str) -> bool:
     return True
 
 
+CONTROL_OPEN = re.compile(r"^(if|case|for|while|until|select)\b|^\{\s*$|^[A-Za-z_][A-Za-z0-9_]*\s*\(\)\s*\{")
+CONTROL_CLOSE = re.compile(r"^(fi|esac|done|\})\b")
+ASSIGN = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"[^\"]*\"|\S*)\s+)+")
+
+
+def logical_lines(run: str) -> list[str]:
+    """A run script's lines, continuation lines joined and comment lines dropped."""
+    out, cur = [], ""
+    for ln in run.splitlines():
+        s = ln.strip()
+        if not cur and (not s or s.startswith("#")):
+            continue
+        if s.endswith("\\"):
+            cur += s[:-1] + " "
+            continue
+        out.append(norm(cur + s))
+        cur = ""
+    if cur:
+        out.append(norm(cur))
+    return out
+
+
+def runs_cmd(run: str, cmd: str, shell: str | None = None) -> tuple[bool, str]:
+    """Does this run script really run cmd, so that a red cmd turns the step red?
+    Text is not a run: cmd must start a command at the top level of the script (not inside
+    an if, a loop, a function, quotes or a comment), nothing before it may end the script or
+    switch off exit-on-error, and nothing after it on its line may swallow its exit code."""
+    if shell is not None and str(shell).strip() not in ("bash", "sh"):
+        return False, f"its step sets 'shell: {shell}', so a red command may not stop the step"
+    depth, why = 0, "no step's run script holds it"
+    for ln in logical_lines(run):
+        if cmd in ln:
+            segs = [s.strip() for s in re.split(r"\s*(?:&&|;)\s*", ln)]
+            seg = next((s for s in segs if cmd in s), "")
+            head = ASSIGN.sub("", seg)
+            if not head.startswith(cmd):
+                why = "it is text inside another command (an echo, a quote or a condition), not a command"
+            elif depth:
+                why = "it sits inside an if, a loop or a function, so it may not run"
+            elif re.search(r"\|\|", ln[ln.index(cmd):]):
+                why = "an '||' after it swallows its exit code"
+            elif re.search(r"(?<![&|])&\s*$", seg) or re.search(r"(?<![&|])&(?![&>])", seg[len(cmd):]):
+                why = "it runs in the background, so its exit code is not waited for"
+            elif "|" in seg[len(cmd):] and str(shell or "bash").strip() == "sh":
+                why = "it is piped under 'shell: sh' (no pipefail), so the pipe's last command decides"
+            elif segs.index(seg) and any(re.match(r"^(if|while|until|!)\b", s) for s in segs[:segs.index(seg)]):
+                why = "it sits inside a condition, so it may not run"
+            else:
+                return True, "runs"
+            continue
+        if re.match(r"^(exit|return)\b", ln) and not depth:
+            return False, "an 'exit' before it ends the script first"
+        if re.search(r"\bset\s+(\+e|\+o\s+errexit)\b", ln):
+            return False, "'set +e' before it switches off exit-on-error"
+        if re.match(r"^trap\b", ln):
+            return False, "a 'trap' before it can change the script's exit code"
+        if CONTROL_OPEN.match(ln) and not re.search(r"\b(fi|done|esac)\s*$|\}\s*$", ln):
+            depth += 1
+        elif CONTROL_CLOSE.match(ln):
+            depth = max(0, depth - 1)
+    return False, why
+
+
+def trigger_problem(filt: dict) -> str | None:
+    """The pull-request trigger must fire on new and updated pull requests into main."""
+    types = filt.get("types")
+    if types is not None:
+        have = {str(x) for x in (types if isinstance(types, list) else [types])}
+        lost = {"opened", "synchronize"} - have
+        if lost:
+            return f"its pull-request trigger has 'types' without {', '.join(sorted(lost))}, so it does not run on every push"
+    try:
+        if "branches" in filt:
+            took = False
+            for b in filt.get("branches") or []:
+                bneg = str(b).startswith("!")
+                if gh_glob(str(b)[1:] if bneg else str(b)).match("main"):
+                    took = not bneg
+            if not took:
+                return "its pull-request trigger's 'branches' does not take main, so it never runs on these pull requests"
+        if any(gh_glob(str(b)).match("main") for b in filt.get("branches-ignore") or []):
+            return "its pull-request trigger's 'branches-ignore' leaves out main"
+    except ValueError as e:
+        return f"its pull-request trigger has a branch pattern the guard cannot read ({e})"
+    return None
+
+
+def job_gate(jobs: dict, jname: str, seen: tuple = ()) -> str | None:
+    """Why this job may be skipped or its red not count, through every job it needs; None if it always runs."""
+    job = jobs.get(jname)
+    if not isinstance(job, dict):
+        return f"it needs job {jname}, which is not in the workflow"
+    if jname in seen:
+        return f"job {jname} needs itself"
+    if job.get("if") is not None and str(job["if"]).strip() not in ALWAYS_IF:
+        return f"job {jname} has 'if: {job['if']}', so it may not run"
+    if job.get("continue-on-error") not in (None, False):
+        return f"job {jname} has continue-on-error, so red would not count"
+    needs = job.get("needs") or []
+    for n in ([needs] if isinstance(needs, str) else needs):
+        why = job_gate(jobs, str(n), seen + (jname,))
+        if why:  # a needed job that is skipped skips this one too, and nothing goes red
+            return f"job {jname} needs {n}: {why}"
+    return None
+
+
 def step_runs(wf: dict, cmd: str, sources: list[str] | None) -> tuple[bool, str]:
     """Does a step of this workflow really run cmd on every pull request that touches sources?"""
     why = "no step's run script holds it"
     filt = wf.get("_pr") or {}
+    tp = trigger_problem(filt)
+    if tp:
+        return False, tp
     if "paths" in filt or "paths-ignore" in filt:
         try:
             covered = bool(sources) and all(filter_takes(filt, src) for src in sources)
@@ -183,15 +339,22 @@ def step_runs(wf: dict, cmd: str, sources: list[str] | None) -> tuple[bool, str]
             return False, f"its path filter has a pattern the guard cannot read ({e})"
         if not covered:
             return False, "its workflow has a path filter that does not cover every source file of the check"
-    for jname, job in (wf.get("jobs") or {}).items():
+    jobs = wf.get("jobs") or {}
+    for jname, job in jobs.items():
         for st in (job or {}).get("steps") or []:
             run = st.get("run") if isinstance(st, dict) else None
             if not isinstance(run, str) or cmd not in script(run):
                 continue
-            if job.get("if") is not None and str(job["if"]).strip() not in ALWAYS_IF:
+            really, how = runs_cmd(run, cmd, st.get("shell") or (job.get("defaults") or {}).get("run", {}).get("shell")
+                                   or (wf.get("defaults") or {}).get("run", {}).get("shell"))
+            if not really:
+                why = f"its step in job {jname}: {how}"
+            elif job.get("if") is not None and str(job["if"]).strip() not in ALWAYS_IF:
                 why = f"job {jname} has 'if: {job['if']}', so it may not run"
             elif job.get("continue-on-error") not in (None, False):
                 why = f"job {jname} has continue-on-error, so red would not count"
+            elif job_gate(jobs, jname):
+                why = job_gate(jobs, jname)
             elif st.get("if") is not None and str(st["if"]).strip() not in ALWAYS_IF:
                 why = f"its step in job {jname} has 'if: {st['if']}', so it may not run"
             elif st.get("continue-on-error") not in (None, False):
@@ -286,7 +449,7 @@ def static(root: Path, cfg: dict) -> list[tuple[str, str, str]]:
     for f in sorted(discovered(root, cfg.get("discover", []))):
         if f not in covered and f not in exempt:
             probs.append(("UNLISTED", f, "looks like a check but has no entry in checks.json (add one with a known-bad case, or exempt it with a reason)"))
-    if "_error" in runs or not any(step_runs(wf, "mutation_guard.py", None)[0]
+    if "_error" in runs or not any(step_runs(wf, "python3 .github/mutation/mutation_guard.py", None)[0]
                                    for wf in runs.values() if "_bad" not in wf):
         probs.append(("NOT WIRED", "mutation_guard", "no pull-request workflow step runs the guard itself"))
     return probs
@@ -360,7 +523,8 @@ def reset(wt: Path, base: str) -> None:
     subprocess.run(["git", "clean", "-qfd"], cwd=wt, capture_output=True)
 
 
-def run_check(root: Path, cfg: dict, c: dict, verbose: bool, outs: dict | None = None) -> list[tuple[str, str, str]]:
+def run_check(root: Path, cfg: dict, c: dict, verbose: bool, outs: dict | None = None,
+              old: list | None = None) -> list[tuple[str, str, str]]:
     res = []
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
     tmp = Path(tempfile.mkdtemp(prefix=f"mg-{c['id']}-"))
@@ -413,6 +577,23 @@ def run_check(root: Path, cfg: dict, c: dict, verbose: bool, outs: dict | None =
             res.append((status, name, detail))
             if verbose and status != "ok":
                 print(out[-2000:], file=sys.stderr)
+        for m in old or []:  # main's version of a case this tree changed or dropped
+            name = f"{c['id']}/{m['id']}@main"
+            try:
+                apply(wt, m)
+            except Stale as e:
+                res.append(("retired", name, f"main's version no longer applies here ({e})"))
+                reset(wt, base)
+                continue
+            code, out, secs = sh(c["run"], wt, timeout, env)
+            reset(wt, base)
+            crashed = bool(CRASH.search(out)) and not m.get("crash_ok")
+            expect = m.get("expect")
+            if code != 0 and not crashed and (not expect or re.search(expect, out)):
+                res.append(("ok", name, "main's version is still caught here, so the change weakens nothing"))
+            else:
+                res.append(("WEAKENED", name, "main's version of this case now "
+                            + ("crashes" if code and crashed else "survives") + f" here: {m.get('why', '')}"))
         return res
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=root, capture_output=True)
@@ -425,11 +606,24 @@ def tail(out: str) -> str:
     return (lines[-1] if lines else "(no output)")[:240]
 
 
-BAD = {"SURVIVED", "CRASHED", "STALE", "BASELINE", "NOT WIRED", "UNLISTED", "KILLED", "CONFIG", "NO KNOWN-BAD"}
+BAD = {"SURVIVED", "CRASHED", "STALE", "BASELINE", "NOT WIRED", "UNLISTED", "KILLED", "CONFIG", "NO KNOWN-BAD",
+       "WEAKENED", "DROPPED", "BASE"}
 
 
-def guard(root: Path, cfg: dict, only: set[str] | None, static_only: bool, jobs: int, verbose: bool) -> int:
+def guard(root: Path, cfg: dict, only: set[str] | None, static_only: bool, jobs: int, verbose: bool,
+          base: dict | None = None) -> int:
+    """base: load_base()'s answer for main. None only in the self-test's own fixtures."""
     rows = static(root, cfg)
+    old: dict = {}
+    if base is not None:
+        if "error" in base:
+            rows.append(("BASE", "-", base["error"] + ", so a known-bad case weakened in place cannot be ruled out"))
+        else:
+            old, gone = main_cases(cfg, base)
+            for _, cid, src in gone:
+                left = [s for s in json.loads(src) if root.joinpath(s).exists()]
+                rows.append(("DROPPED", cid, f"on main but gone from checks.json while {', '.join(left)} remain")
+                            if left else ("retired", cid, "on main, gone here along with its files"))
     for c in cfg["checks"]:
         if (not only or c["id"] in only) and skipped(root, c) and c.get("pending"):
             rows.append(("pending", c["id"], "needs " + ", ".join(missing(root, c)) + f": {c['pending']}"))
@@ -445,7 +639,7 @@ def guard(root: Path, cfg: dict, only: set[str] | None, static_only: bool, jobs:
         todo = [c for c in todo if not skipped(root, c)]
         outs: dict = {}
         with cf.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-            for part in ex.map(lambda c: run_check(root, cfg, c, verbose, outs), todo):
+            for part in ex.map(lambda c: run_check(root, cfg, c, verbose, outs, old.get(c["id"])), todo):
                 rows.extend(part)
         rows.extend(proof_problems(cfg, todo, outs))
     width = max([len(r[1]) for r in rows] + [10])
@@ -510,13 +704,13 @@ def selftest() -> int:
         disc = [{"glob": "check_*.py"}]
         exempt = [{"path": "check_other.py", "why": "not a check"}]
 
-        def case(label, cfg, want_red, want_status=None):
+        def case(label, cfg, want_red, want_status=None, base=None):
             nonlocal fails
             import io
             import contextlib
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                code = guard(repo, cfg, None, False, 1, False)
+                code = guard(repo, cfg, None, False, 1, False, base)
             out = buf.getvalue()
             red = code != 0
             ok = red == want_red and (not want_status or re.search(rf"^{re.escape(want_status)}\b", out, re.M))
@@ -582,12 +776,41 @@ def selftest() -> int:
                 ("a paths-ignore that ignores the check's source: NOT WIRED",
                  wf.replace("  pull_request:\n", "  pull_request:\n    paths-ignore: ['check_limit.py']\n")),
                 ("the job has continue-on-error: NOT WIRED",
-                 wf.replace("  a:\n    steps:", "  a:\n    continue-on-error: true\n    steps:"))):
+                 wf.replace("  a:\n    steps:", "  a:\n    continue-on-error: true\n    steps:")),
+                # Text is not a run (Grokbot H1): each of these holds the command's text, and none
+                # turns the job red when the check is red.
+                ("an '|| true' after the command swallows its exit code: NOT WIRED",
+                 wf.replace(lim, "      - run: python3 check_limit.py || true\n")),
+                ("an 'exit 0' before the command ends the script first: NOT WIRED",
+                 wf.replace(lim, "      - run: |\n          exit 0\n          python3 check_limit.py\n")),
+                ("the command only inside an echo: NOT WIRED",
+                 wf.replace(lim, "      - run: echo \"python3 check_limit.py\"\n")),
+                ("'set +e' before the command: NOT WIRED",
+                 wf.replace(lim, "      - run: |\n          set +e\n          python3 check_limit.py\n")),
+                ("the command inside an if block: NOT WIRED",
+                 wf.replace(lim, "      - run: |\n          if [ -n \"$NEVER\" ]; then\n            python3 check_limit.py\n          fi\n")),
+                ("the command as an if's condition: NOT WIRED",
+                 wf.replace(lim, "      - run: if python3 check_limit.py; then echo ok; fi\n")),
+                ("a step shell without exit-on-error: NOT WIRED",
+                 wf.replace(lim, "      - shell: bash {0}\n        run: python3 check_limit.py\n")),
+                ("a trigger that only fires for a branch that isn't main: NOT WIRED",
+                 wf.replace("  pull_request:\n", "  pull_request:\n    branches: [no-such-branch]\n")),
+                ("a trigger that only fires when a pull request closes: NOT WIRED",
+                 wf.replace("  pull_request:\n", "  pull_request:\n    types: [closed]\n")),
+                ("the job needs a job that never runs: NOT WIRED",
+                 wf.replace("  a:\n    steps:", "  z:\n    if: false\n    steps:\n      - run: echo hi\n"
+                            "  a:\n    needs: z\n    steps:"))):
             (repo / ".github/workflows/ci.yml").write_text(text)
             case(label, base, True, "NOT WIRED")
         (repo / ".github/workflows/ci.yml").write_text(
             wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['check_*.py', 'data.txt', '.github/**']\n"))
         case("a path filter that covers every source file: wired, green", base, False)
+        (repo / ".github/workflows/ci.yml").write_text(
+            wf.replace("  pull_request:\n", "  pull_request:\n    types: [opened, synchronize]\n    branches: [main]\n")
+              .replace(lim, "      - run: |\n          set -e\n          X=1 python3 check_limit.py | tee out.txt\n"
+                            "          if [ -s out.txt ]; then echo done; fi\n")
+              .replace("  a:\n    steps:", "  z:\n    steps:\n      - run: echo hi\n  a:\n    needs: z\n    steps:"))
+        case("the command as a plain line after set -e, piped, after a job it needs: wired, green", base, False)
         (repo / ".github/workflows/ci.yml").write_text(
             wf.replace("  pull_request:\n", "  pull_request:\n    paths-ignore: ['docs/**']\n"))
         case("a paths-ignore that leaves the sources in: wired, green", base, False)
@@ -619,6 +842,30 @@ def selftest() -> int:
              {**base, "checks": [good, {**later, "pending": "lands with the later PR"}]}, False, "pending")
         case("a check whose files have landed but still says 'pending': CONFIG",
              {**base, "checks": [{**good, "requires": ["check_limit.py"], "pending": "x"}]}, True, "CONFIG")
+        # A known-bad case weakened in place (Grokbot H2): compared with main's version of the case.
+        main = {"cfg": {"checks": [good]}}
+        case("main's case unchanged here: green", base, False, base=main)
+        case("main's case changed, and main's version is still caught here: green",
+             {**base, "checks": [{**good, "mutants": [{**good["mutants"][0], "write": "500\n"}]}]}, False, base=main)
+        (repo / "check_limit.py").write_text((repo / "check_limit.py").read_text().replace("LIMIT = 120", "LIMIT = 1000"))
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-qam", "loosen"],
+                       cwd=repo, capture_output=True)
+        case("the rule loosened and its case swapped for a trivially red one: main's case survives, WEAKENED",
+             {**base, "checks": [{**good, "mutants": [{**good["mutants"][0], "write": "5000\n"}]}]}, True, "WEAKENED",
+             base=main)
+        case("the rule loosened and its case dropped: WEAKENED",
+             {**base, "checks": [{**good, "mutants": [{"id": "big", "why": "x", "file": "data.txt", "write": "5000\n"}]}]},
+             True, "WEAKENED", base=main)
+        subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], cwd=repo, capture_output=True)
+        case("main's case edits text that is gone here: retired, not red",
+             base, False, "retired", base={"cfg": {"checks": [{**good, "mutants": good["mutants"] + [
+                 {"id": "old", "why": "x", "file": "check_limit.py", "find": "LIMIT = 999", "replace": "LIMIT = 1"}]}]}})
+        case("main's checks.json can't be read: BASE (missing is red)", base, True, "BASE", base={"error": "no main"})
+        case("a check on main dropped while its file remains: DROPPED",
+             base, True, "DROPPED", base={"cfg": {"checks": [good, {**good, "id": "limit-two"}]}})
+        lb = load_base(repo, repo / "checks.json", "no-such-ref")
+        print(f"{'ok  ' if 'error' in lb else 'FAIL'}  main that can't be found gives an error, not an empty list")
+        fails += "error" not in lb
         before = (repo / "data.txt").read_text()
         import io
         import contextlib
@@ -645,6 +892,7 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=int(os.environ.get("MUTATION_JOBS", "2")))
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--base", default="HEAD^1", help="main, to compare known-bad cases with (default HEAD^1)")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
@@ -654,7 +902,7 @@ def main() -> int:
     if a.list:
         return inventory(root, cfg)
     only = {x for x in a.only.split(",") if x} or None
-    return guard(root, cfg, only, a.static, a.jobs, a.verbose)
+    return guard(root, cfg, only, a.static, a.jobs, a.verbose, load_base(root, Path(a.config), a.base))
 
 
 if __name__ == "__main__":
