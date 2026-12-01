@@ -435,7 +435,8 @@ def known_bad_selftest(ok) -> None:
     filled = "\n".join(ln.split(" -- ")[0] + " -- RED with its input broken, the check printed FAIL"
                        for ln in template)
     ok(kb_report(got, "Head abc.\n" + filled) == 0, "kb-lines: the same lines filled in with RED: pass allowed")
-    ok(kb_lines(new_cases(big))[0].startswith("# ") and kb_report(new_cases(big), filled) == 1,
+    ok(kb_lines(new_cases(big))[:1] == [kb_lines([(big[0]["filename"], 0, None)])[0]]
+       and kb_report(new_cases(big), filled) == 1,
        "kb-lines: a file GitHub sent no patch for prints a warning, not a fillable line, and stays refused")
 
 
