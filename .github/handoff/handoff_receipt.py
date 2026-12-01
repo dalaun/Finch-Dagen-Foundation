@@ -124,10 +124,10 @@ def sweep():
             continue
         n, sha = pr["number"], pr["head"]["sha"]
         title = ticket_title(n, sha)
-        found = gh(f"search/issues?q={urllib.parse.quote(f'repo:{repo} is:issue in:title {title.split(':')[0]}')}")
-        ticket = next((i for i in found.get("items", []) if i["title"] == title), None)
+        found = gh(f"repos/{repo}/issues?labels=grokbot-ticket&state=all&per_page=100")  # no search-index lag
+        ticket = next((i for i in found if i["title"] == title), None)
         if ticket is None and os.environ.get("FILE_TICKETS") == "1":
-            ticket = gh(f"repos/{repo}/issues", "POST", {"title": title, "body":
+            ticket = gh(f"repos/{repo}/issues", "POST", {"title": title, "labels": ["grokbot-ticket"], "body":
                 f"Verify #{n} at {sha}. Reply here with exactly:\n\nACK T-PR{n}-{sha[:7]} {sha[:7]}\n\nthen do the work. "
                 f"Until you ACK, the PR shows '{CONTEXT}' as pending, and red after {DUE_HOURS} h."})
         comments, t = [], None
@@ -141,7 +141,6 @@ def sweep():
 
 
 if __name__ == "__main__":
-    import urllib.parse  # noqa: E402
     if "--selftest" in sys.argv:
         sys.exit(0 if selftest() else 1)
     if "--sweep" in sys.argv:
