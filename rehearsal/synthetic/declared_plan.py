@@ -116,7 +116,8 @@ def event_tests(ev: dict, plan: dict, as_of=None) -> dict:
     # AP1 business connection, 1.62-2(d)(1)
     ok = bool(ev.get("business_purpose")) and ev["line"] in t["covered_lines"]
     if ev["line"] == "home_office":
-        ok = ok and f["home_office_for_convenience_of_employer"] is True and f["home_rented_to_employer"] is False
+        ok = (ok and f["home_office_for_convenience_of_employer"] is True and f["home_rented_to_employer"] is False
+              and f["home_office_exclusive_regular_use"] is True)   # 280A(c)(1); a guest room fails (K19)
     out["AP1"] = ok
     # AP2 substantiation, 1.62-2(e)(1), safe harbor (g)(2)(i)
     sub = _d(ev.get("substantiated"))
@@ -165,6 +166,7 @@ def breaches(ev: dict, plan: dict) -> list:
 
 def run_accountable(plan: dict, rates: dict, as_of=None) -> dict:
     _need(plan["facts"], ["home_office_for_convenience_of_employer", "home_rented_to_employer",
+                          "home_office_exclusive_regular_use",
                           "founder_is_employee_not_disregarded_owner"], plan["id"])
     as_of = as_of or _d(plan.get("as_of"))
     t = plan["terms"]
@@ -200,7 +202,7 @@ def run_accountable(plan: dict, rates: dict, as_of=None) -> dict:
                    "The person reimbursed is an employee of the payor", "Reg. 1.62-2(d)(1); register B4"))
     per = {e["id"]: event_tests(e, plan, as_of) for e in events}
     labels = {
-        "AP1": ("Every payment is for a business expense of the employee's job (home office also needs the employer's convenience and no rental to the employer)", "Reg. 1.62-2(d)(1); IRC 280A(c)(1), (c)(6)"),
+        "AP1": ("Every payment is for a business expense of the employee's job (home office also needs exclusive, regular use, the employer's convenience and no rental to the employer)", "Reg. 1.62-2(d)(1); IRC 280A(c)(1), (c)(6)"),
         "AP2": ("Every expense substantiated to the payor within the declared period, with the records the line needs", "Reg. 1.62-2(e)(1), (g)(2)(i); IRC 274(d)"),
         "AP3": ("Every advance paid no more than 30 days before the expense", "Reg. 1.62-2(g)(2)(i)"),
         "AP4": ("Every amount above the substantiated expense returned within the declared period", "Reg. 1.62-2(f)(1), (g)(2)(i)"),
@@ -448,6 +450,21 @@ def selftest() -> int:
     p9["amendments"] = [{"adopted_on": "2026-05-01", "effective_on": "2026-01-01", "terms": {"substantiation_days": 120}}]
     expect("an amendment adopted May 1 doesn't fail a March 15 snapshot (DP3)",
            mv(run_accountable(p9, inputs["rates"], as_of=date(2026, 3, 15)), "DP3") == "pass")
+    # a home office that doubles as a guest room is not exclusive use (280A(c)(1); answer key K19)
+    for val, name in ((False, "a guest-room home office fails AP1 (exclusive use, K19)"),
+                      (None, "an unknown exclusive-use fact fails AP1 (fail closed)")):
+        p3 = json.loads(json.dumps(next(x for x in inputs["plans"] if x["id"] == "AP-mgmt")))
+        p3["facts"]["home_office_exclusive_regular_use"] = val
+        r3 = run_accountable(p3, inputs["rates"])
+        expect(name, next(c["verdict"] for c in r3["checks"] if c["id"] == "AP1") == "fail")
+    p4 = json.loads(json.dumps(next(x for x in inputs["plans"] if x["id"] == "AP-mgmt")))
+    p4["facts"].pop("home_office_exclusive_regular_use", None)
+    try:
+        run_accountable(p4, inputs["rates"])
+        expect("a plan with no exclusive-use fact is refused (fail closed)", False)
+    except KeyError:
+        expect("a plan with no exclusive-use fact is refused (fail closed)", True)
+
     print(f"\n{bad} failure(s)")
     return 1 if bad else 0
 

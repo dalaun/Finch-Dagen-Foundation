@@ -30,6 +30,7 @@
       "facts": {
         "home_office_for_convenience_of_employer": true,
         "home_rented_to_employer": false,
+        "home_office_exclusive_regular_use": true,
         "founder_is_employee_not_disregarded_owner": true
       },
       "events": [
@@ -114,6 +115,7 @@
       "facts": {
         "home_office_for_convenience_of_employer": true,
         "home_rented_to_employer": false,
+        "home_office_exclusive_regular_use": true,
         "founder_is_employee_not_disregarded_owner": true
       },
       "events": [
@@ -184,6 +186,7 @@
       "facts": {
         "home_office_for_convenience_of_employer": true,
         "home_rented_to_employer": false,
+        "home_office_exclusive_regular_use": true,
         "founder_is_employee_not_disregarded_owner": true
       },
       "events": [
@@ -238,6 +241,7 @@
       "facts": {
         "home_office_for_convenience_of_employer": true,
         "home_rented_to_employer": false,
+        "home_office_exclusive_regular_use": true,
         "founder_is_employee_not_disregarded_owner": true
       },
       "events": [

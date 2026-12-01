@@ -44,7 +44,7 @@ Other quotes used are already in [../01-instrument-register.md](../01-instrument
 | DP1 | Declared terms inside the 30/60/120-day method (amber if longer) | 1.62-2(g)(1), (g)(2)(i) |
 | DP3 | No amendment reaches back: each payment is held to the terms in force the day it was paid | ASSUMPTION, SQ44 |
 | AP0 | The person reimbursed is the payor's employee | 1.62-2(d)(1); register B4 |
-| AP1 | Business connection; home office also needs the employer's convenience and no rental to the employer | 1.62-2(d)(1); 280A(c)(1), (c)(6) |
+| AP1 | Business connection; home office also needs exclusive, regular use (a guest room fails; a missing fact is refused), the employer's convenience and no rental to the employer | 1.62-2(d)(1); 280A(c)(1), (c)(6) |
 | AP2 | Substantiated within the declared period, with the records the line needs | 1.62-2(e)(1), (g)(2)(i); 274(d) |
 | AP3 | Advances no more than 30 days before the expense; an early advance is treated as wages in full | 1.62-2(g)(2)(i) |
 | AP4 | Excess returned within the declared period | 1.62-2(f)(1), (g)(2)(i) |
@@ -72,7 +72,7 @@ Reconciling: when AP0 or AP5 fails, every payment is wages ((c)(3)(i), (c)(5), (
 
 ```
 python3 declared_plan.py              # every plan in declared-plan-synthetic.json
-python3 declared_plan.py --selftest   # 25 cases
+python3 declared_plan.py --selftest   # 28 cases
 python3 declared_plan.py --as-of 2026-04-02   # the year as it stood that day
 python3 declared_plan.py --json out.json
 ```
