@@ -134,6 +134,17 @@ jobs:
       # becomes the author, so the verifier refuses it (issue 30, 2026-11-23).
       # With them, the badge opens the pull request itself. It may create, view
       # and list pull requests, never merge or approve them.
+      #
+      # Adopting a branch (added 2026-12-01). A Claude chat session commits as
+      # dalaun, and the verifier refuses any pull request with his commits in it.
+      # So an ask may say "adopt branch X": the badge copies X's files onto a new
+      # branch from main and commits them under its own name. Three commands make
+      # that possible, and nothing more:
+      #   git fetch origin ...            read branches from this repo only
+      #   git checkout -b ...             start a new local branch
+      #   git checkout origin/... -- ...  copy files from a fetched branch
+      # It still can't push to main (rulesets), edit .github/workflows (no
+      # Workflows permission), merge, approve, delete branches or rewrite history.
       - name: Claude does the job as the badge
         uses: anthropics/claude-code-action@cc98b3ae241b0fcfb6a42a2690751afffecb4452  # v1.0.278
         env:
@@ -145,5 +156,5 @@ jobs:
           bot_name: "${{ steps.badge.outputs.app-slug }}[bot]"
           bot_id: ${{ vars.NORTHSTAR_CLAUDE_BOT_ID }}
           claude_args: >-
-            --allowedTools "Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*)"
-            --append-system-prompt "When an ask on an issue changes files: after pushing the branch, open the pull request yourself with gh pr create --base main (ready for review, not a draft), with a Before and After description and 'Closes #<issue>'. Put the pull request's link in your comment instead of a Create PR link. Never merge, approve or close a pull request."
+            --allowedTools "Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(git fetch origin:*),Bash(git checkout -b:*),Bash(git checkout origin/:*)"
+            --append-system-prompt "When an ask on an issue changes files: after pushing the branch, open the pull request yourself with gh pr create --base main (ready for review, not a draft), with a Before and After description and 'Closes #<issue>'. Put the pull request's link in your comment instead of a Create PR link. Never merge, approve or close a pull request. When an ask says to adopt a branch: run git fetch origin main <branch>, then git checkout -b claude/adopt-<short-name> origin/main, then git checkout origin/<branch> -- <each path the branch changed>, as listed by gh pr view or the ask. Copy only those paths, change nothing in them, commit them under your own name, push the new branch and open its pull request; name the source branch and its head commit in the description."
