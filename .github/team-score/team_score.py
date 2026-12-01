@@ -413,6 +413,8 @@ def selftest() -> int:
     sk = {"selftest s": cases(0, "ok    SK1 renamed: same verdicts\nok    SK3 renamed: same verdicts\n")}
     check(not verdict(sk, {"selftest s": cases(0, "ok    SK3 renamed: same verdicts\n")}, None)[0],
           "two cases that differ only in their name's number (SK1, SK3): dropping one is red")
+    check(not verdict({"selftest s": cases(0, "ok    SK1 holds\n")}, {"selftest s": cases(0, "ok    SK3 holds\n")}, None)[0],
+          "case SK1 swapped for case SK3 (same count): red")
     twin = {"selftest s": cases(0, "ok    same line\nok    same line\n")}
     check(not verdict(twin, {"selftest s": cases(0, "ok    same line\n")}, None)[0],
           "two cases with the very same line: dropping one is red")
