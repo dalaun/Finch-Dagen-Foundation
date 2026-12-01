@@ -31,7 +31,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: pip install rdflib pyshacl
+      - run: pip install rdflib pyshacl pyyaml
       - name: The guard's own known-bad cases
         run: python3 .github/mutation/mutation_guard.py --selftest
       - name: Every check is wired into CI and goes red on its known-bad cases

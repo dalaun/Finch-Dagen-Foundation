@@ -9,8 +9,17 @@ Team scores (each is computed by a grader that already exists; none is new):
   packet     tests/rehearsal/packet_scorecard.py: which of PK1..PK7 pass, how many pass,
              how many counsel questions are traced, how many top-tier questions are traced
   scorecard  rehearsal/synthetic/scorecard.py: which of SC1..SC7 pass, how many pass
-  known-bad  .github/mutation/checks.json: how many known-bad cases each check has
-  selftest   every self-test listed in checks.json: how many of its cases pass
+  known-bad  .github/mutation/checks.json: which known-bad cases each check has, each one
+             fingerprinted by its content (a case swapped for a weaker one is a drop)
+  selftest   every self-test listed in checks.json: which of its cases pass, by the case's
+             own line (digits ignored), not how many
+
+Beside the scores, the gate is red when this pull request adds a counsel question number
+that another open pull request also adds for a different question (siblings checked
+together, not one at a time).
+
+Rule it follows (verifier loop, RULE-missing-means-red): every input must be present,
+fresh to this push, the real thing and not a stand-in, and from a job that ran.
 
 The graders always come from main, so a pull request cannot loosen a grader to keep
 its score. The engine (synthetic_year.py, rehearsal_run.py) and the self-tests come
@@ -18,18 +27,23 @@ from each side, because they are what is being scored. Quotes are not re-read he
 (PK3 needs the network); keystone already re-reads every quote on every pull request.
 
 An intended drop can pass only with the owner's OK: the workflow passes --override-body
-only when the owner applied the label team-score-drop-ok after the latest push, and the
+only when the owner applied the label team-score-drop-ok after the latest push (the push
+time is GitHub's own: when the first workflow run for that commit was created), and the
 pull request body must then hold a line "Team score drop: <reason>". Anything the gate
 cannot measure is red, with or without an OK.
 
   python3 .github/team-score/team_score.py --before MAIN_DIR --after PR_DIR [--override-body FILE]
+  python3 .github/team-score/team_score.py --siblings --before MAIN_DIR --after PR_DIR --pr N --repo OWNER/NAME
+  python3 .github/team-score/team_score.py --label-ok --labeler WHO --labeled-at T --owner WHO --pushed-at T
   python3 .github/team-score/team_score.py --selftest
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -44,10 +58,13 @@ OVERRIDE_RE = re.compile(r"^\s*team score drop:\s*(\S.*?)\s*$", re.I | re.M)
 # The self-test measures two light self-tests only; the gate itself measures all of them.
 # Running every self-test three times here slowed the mutation guard's other checks past their timeout.
 SELFTEST_SAMPLE = {"transition-twin", "rehearsal-selftest"}
+SWAPPED = "owl-lint"  # the self-test weakens one of this check's cases in place
 OK_LINE = re.compile(r"^\s*ok\b", re.M)
 PASS_LINE = re.compile(r"^PASS ((?:PK|SC)\d+)\b", re.M)
 PACKET_LINE = re.compile(r"^Packet: (\d+) of \d+ pass; traced (\d+) of \d+ \(top tier (\d+) of \d+", re.M)
 SCORECARD_LINE = re.compile(r"^Scorecard: (\d+) of \d+ pass", re.M)
+QUESTION_LINE = re.compile(r"^## Q(\d+)\.\s*(.*?)\s*$", re.M)
+WORKFLOW = REPO / ".github" / "workflows" / "team-score.yml"
 
 
 class Unmeasured(Exception):
@@ -111,11 +128,29 @@ def checks_config(tree: Path) -> dict:
         raise Unmeasured(f"cannot read .github/mutation/checks.json: {e}")
 
 
+def fingerprint(m: dict) -> str:
+    """A known-bad case by its content (everything but the plain-words 'why')."""
+    body = json.dumps({k: v for k, v in m.items() if k != "why"}, sort_keys=True)
+    return hashlib.sha256(body.encode()).hexdigest()[:10]
+
+
 def known_bad(tree: Path) -> dict:
+    """Each check's known-bad cases by content, so a case swapped for a weaker one with the same
+    id is a drop, not a tie. Pending cases are known gaps, not coverage."""
     checks = checks_config(tree).get("checks", [])
-    out = {f"known-bad {c['id']}": len(c.get("mutants", [])) for c in checks}
-    out["known-bad total"] = sum(out.values())
+    out = {f"known-bad {c['id']}": {f"{m.get('id')}#{fingerprint(m)}" for m in c.get("mutants", [])
+                                     if not m.get("pending")} for c in checks}
+    out["known-bad total"] = sum(len(v) for v in out.values())
     return out
+
+
+def cases(code: int, text: str) -> set:
+    """The passing cases of one self-test run, by their own lines (digits ignored, so a count
+    in a message does not read as a new case). A red run passes no case."""
+    if code:
+        return set()
+    found = {re.sub(r"\d+", "#", " ".join(ln.split()[1:])) for ln in text.splitlines() if OK_LINE.match(ln)}
+    return found or {"(green, prints no cases)"}
 
 
 def selftests(tree: Path, grader: Path, only: set | None = None) -> dict:
@@ -127,8 +162,7 @@ def selftests(tree: Path, grader: Path, only: set | None = None) -> dict:
         if c["id"] == SELF_ID or "--selftest" not in cmd.split() or (only and c["id"] not in only):
             continue
         code, text = run(cmd, tree, c.get("timeout", 900), shell=True)
-        n = len(OK_LINE.findall(text))
-        out[f"selftest {c['id']}"] = 0 if code else (n or 1)
+        out[f"selftest {c['id']}"] = cases(code, text)
     return out
 
 
@@ -157,7 +191,8 @@ def drops(before: dict, after: dict) -> list[str]:
         if isinstance(b, set):
             lost = sorted(b - (a or set()))
             if lost:
-                found.append(f"{k}: {', '.join(lost)} passed on main and fail here")
+                more = f" and {len(lost) - 3} more" if len(lost) > 3 else ""
+                found.append(f"{k}: {'; '.join(lost[:3])}{more} on main, missing here")
         elif a is None or a < b:
             found.append(f"{k}: {b} on main, {0 if a is None else a} here")
     return found
@@ -187,8 +222,103 @@ def verdict(before: dict, after: dict, body: str | None) -> tuple[bool, list[str
 
 def show(v) -> str:
     if isinstance(v, set):
+        if len(v) > 7 or any("#" in x or " " in x for x in v):
+            return f"{len(v)} cases"
         return ", ".join(sorted(v)) or "none"
     return str(v)
+
+
+# ------------------------------------------------------------------ siblings and the owner's OK
+
+def questions(text: str) -> dict:
+    """Counsel question number -> its heading, from counsel-queue.md."""
+    return {int(n): t for n, t in QUESTION_LINE.findall(text or "")}
+
+
+def clashes(main_q: dict, mine: dict, others: dict) -> list[str]:
+    """A question number this pull request adds that another open pull request also adds for a
+    different question. others: PR number -> its questions."""
+    out = []
+    for n, title in sorted(mine.items()):
+        if n in main_q:
+            continue
+        for pr, theirs in sorted(others.items()):
+            if n in theirs and n not in main_q and theirs[n] != title:
+                out.append(f"Q{n}: this pull request adds '{title}', open pull request #{pr} adds '{theirs[n]}'")
+    return out
+
+
+def _api(path: str, raw: bool = False):
+    import urllib.error
+    import urllib.request
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if not token:
+        raise Unmeasured("no GitHub token, so the other open pull requests cannot be read")
+    req = urllib.request.Request("https://api.github.com" + path, headers={
+        "Authorization": f"Bearer {token}", "X-GitHub-Api-Version": "2022-11-28",
+        "Accept": "application/vnd.github.raw" if raw else "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            body = r.read().decode()
+    except urllib.error.HTTPError as e:
+        if raw and e.code == 404:
+            return None  # the file is not in that pull request: a real answer, not a gap
+        raise Unmeasured(f"GitHub API {path}: HTTP {e.code}")
+    except OSError as e:
+        raise Unmeasured(f"GitHub API {path}: {e}")
+    return body if raw else json.loads(body)
+
+
+def siblings(main: Path, tree: Path, repo: str, pr: int) -> list[str]:
+    rel = "rehearsal/synthetic/counsel-queue.md"
+    read = lambda t: (t / rel).read_text() if (t / rel).exists() else ""  # noqa: E731
+    others, page = {}, 1
+    while True:
+        pulls = _api(f"/repos/{repo}/pulls?state=open&base=main&per_page=100&page={page}")
+        for p in pulls:
+            if p["number"] != pr:
+                others[p["number"]] = questions(_api(f"/repos/{repo}/contents/{rel}?ref={p['head']['sha']}", raw=True))
+        if len(pulls) < 100:
+            break
+        page += 1
+    return clashes(questions(read(main)), questions(read(tree)), others)
+
+
+def label_ok(labeler: str, labeled_at: str, owner: str, pushed_at: str) -> tuple[bool, str]:
+    """The owner's drop-OK label counts only when the owner put it on after the latest push.
+    Times are GitHub's own ISO times (2026-12-01T09:00:00Z), compared as times."""
+    if not labeler or not labeled_at:
+        return False, "no labeled event found for the label"
+    if labeler != owner:
+        return False, f"the label was put on by '{labeler}', not the owner"
+    if not pushed_at:
+        return False, "cannot tell when the latest commit was pushed, so the label may be older than it"
+    if labeled_at <= pushed_at:
+        return False, f"the label ({labeled_at}) is older than the latest push ({pushed_at}): it covers an earlier commit"
+    return True, f"the owner put the label on at {labeled_at}, after the latest push at {pushed_at}"
+
+
+def workflow_problems(path: Path) -> list[str]:
+    """The gate's own workflow must fail closed: the gate runs even when the label check fails,
+    and the owner's OK counts only when that check succeeded."""
+    try:
+        import yaml
+        wf = yaml.safe_load(path.read_text())
+    except Exception as e:  # missing PyYAML or a broken file: cannot prove it, so red
+        return [f"cannot read {path.name}: {e}"]
+    jobs = wf.get("jobs") or {}
+    gate, owner = jobs.get("gate") or {}, jobs.get("owner-ok") or {}
+    probs = []
+    if str(gate.get("if", "")).strip() != "${{ !cancelled() }}":
+        probs.append("gate job lacks 'if: ${{ !cancelled() }}': a failed label check would skip the gate, "
+                     "and a skipped required check counts as passing")
+    env = " ".join(str((st.get("env") or {}).get("OWNER_OK", "")) for st in gate.get("steps") or [])
+    if "needs.owner-ok.result == 'success'" not in env:
+        probs.append("OWNER_OK does not require the label check to have succeeded")
+    text = json.dumps(owner)
+    if "--label-ok" not in text or "head_sha" not in text:
+        probs.append("owner-ok does not check the label against the latest push time")
+    return probs
 
 
 def table(before: dict, after: dict) -> list[str]:
@@ -214,6 +344,9 @@ def _lower(tree: Path, traced: str) -> None:
     cfg = json.loads(cfg_path.read_text())
     victim = next(c for c in cfg["checks"] if len(c.get("mutants", [])) > 1)
     victim["mutants"].pop()
+    swapped = next(c for c in cfg["checks"] if c["id"] == SWAPPED)
+    m = next(m for m in swapped["mutants"] if "write" in m or "replace" in m)
+    m["write" if "write" in m else "replace"] += " "  # the same case, quietly weaker: same id, same count
     cfg_path.write_text(json.dumps(cfg, indent=1))
     (tree / "rehearsal" / "transition_twin.py").unlink()
     # ...and loosens its own copy of the grader to hide that: main's grader must still see the drop.
@@ -246,6 +379,36 @@ def selftest() -> int:
     check(ok and "retired a duplicate case" in lines[-1], "owner's label and a reason: green, reason printed")
     check(not verdict(base, low, None)[0], "a reason in the body without the owner's label: red")
 
+    kb = {"known-bad c": {"loose#aaaa", "planted#bbbb"}}
+    check(not verdict(kb, {"known-bad c": {"loose#aaaa", "planted#cccc"}}, None)[0],
+          "a known-bad case swapped for another with the same id and count: red (content, not count)")
+    check(fingerprint({"id": "x", "find": "a < b", "replace": "a <= b"}) !=
+          fingerprint({"id": "x", "find": "a < b", "replace": "a < b + 0"}), "two cases with one id fingerprint apart")
+    check(fingerprint({"id": "x", "why": "one", "write": "1"}) == fingerprint({"id": "x", "why": "two", "write": "1"}),
+          "rewording a case's 'why' is not a change")
+    st = {"selftest s": cases(0, "ok    limit holds\nok    a 12-day window\nFAIL  other\n")}
+    check(not verdict(st, {"selftest s": cases(0, "ok    limit holds\nok    something else\n")}, None)[0],
+          "a self-test case swapped for another (same count): red")
+    check(not drops(st, {"selftest s": cases(0, "ok    limit holds\nok    a 30-day window\n")}),
+          "a number changing inside a case's line is not a new case")
+    check(cases(1, "ok    x\n") == set(), "a red self-test passes no case")
+
+    main_q = {1: "Old", 2: "Old two"}
+    check(bool(clashes(main_q, {**main_q, 38: "Rent"}, {114: {38: "Hiring"}})),
+          "two open pull requests add Q38 for different questions: red")
+    check(not clashes(main_q, {**main_q, 38: "Rent"}, {114: {38: "Rent"}}), "the same new question in both: no clash")
+    check(not clashes(main_q, {**main_q, 38: "Rent"}, {114: {39: "Hiring"}}), "different new numbers: no clash")
+    check(not clashes(main_q, main_q, {114: {2: "Old two changed"}}), "an existing question edited elsewhere: no clash")
+
+    t0 = "2026-12-01T09:00:00Z"
+    check(label_ok("dalaun", "2026-12-01T09:05:00Z", "dalaun", t0)[0], "owner's label after the latest push: counts")
+    check(not label_ok("dalaun", "2026-12-01T08:55:00Z", "dalaun", t0)[0],
+          "owner's label from before the latest push (a cancelled run left it on): does not count")
+    check(not label_ok("bot", "2026-12-01T09:05:00Z", "dalaun", t0)[0], "a label someone else put on: does not count")
+    check(not label_ok("dalaun", "2026-12-01T09:05:00Z", "dalaun", "")[0], "push time unknown: does not count")
+    probs = workflow_problems(WORKFLOW)
+    check(not probs, "the gate's own workflow fails closed" + (f": {probs}" if probs else ""))
+
     tmp = Path(tempfile.mkdtemp(prefix="team-score-selftest-"))
     try:
         main, again, bad = _copy(tmp / "main"), _copy(tmp / "again"), _copy(tmp / "bad")
@@ -260,6 +423,7 @@ def selftest() -> int:
         check(not drops(before, again_m), "an unchanged copy measures the same (no false drop)")
         lost = " | ".join(drops(before, after))
         green, _ = verdict(before, after, None)
+        check("known-bad " + SWAPPED in lost, "a known-bad case weakened in place (same id, same count) is named")
         check(not green, "known-bad pull request (lowers each kind of score, loosens its grader copy): red")
         for key in ("packet traced", "scorecard", "known-bad total", "selftest transition-twin"):
             check(key in lost, f"known-bad pull request names the drop in '{key}'")
@@ -286,9 +450,33 @@ def main() -> int:
     ap.add_argument("--after", help="the pull request's tree (main with the PR merged in)")
     ap.add_argument("--override-body", help="PR body file; pass only when the owner's label stands")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--siblings", action="store_true", help="check the other open pull requests' question numbers")
+    ap.add_argument("--pr", type=int)
+    ap.add_argument("--repo")
+    ap.add_argument("--label-ok", action="store_true", help="does the owner's label count for the latest push?")
+    ap.add_argument("--labeler", default="")
+    ap.add_argument("--labeled-at", default="")
+    ap.add_argument("--owner", default="")
+    ap.add_argument("--pushed-at", default="")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
+    if a.label_ok:
+        ok, why = label_ok(a.labeler, a.labeled_at, a.owner, a.pushed_at)
+        print(why)
+        print(f"ok={'true' if ok else 'false'}")
+        return 0
+    if a.siblings:
+        if not (a.before and a.after and a.pr and a.repo):
+            ap.error("--siblings needs --before, --after, --pr and --repo")
+        try:
+            found = siblings(Path(a.before).resolve(), Path(a.after).resolve(), a.repo, a.pr)
+        except Unmeasured as e:
+            print(f"RED: cannot read the other open pull requests: {e}")
+            return 1
+        print("\n".join(f"CLASH {c}" for c in found) or "No question number clashes with another open pull request.")
+        print("Sibling check: " + ("RED (renumber one of them)" if found else "green"))
+        return 1 if found else 0
     if not (a.before and a.after):
         ap.error("--before and --after are required")
     before_dir, after_dir = Path(a.before).resolve(), Path(a.after).resolve()

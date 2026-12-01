@@ -29,6 +29,7 @@ agent        /rehearsal/loop/score-ledger.csv                   -
 agent        /rehearsal/loop/NEXT-MOVES.md                      -
 agent        /rehearsal/synthetic/                              -
 owner        /rehearsal/synthetic/structure-cases-facts.json    -
+owner        /rehearsal/synthetic/scorecard.py                  -
 append-only  /rehearsal/loop/score-ledger.csv                   -
 grows-only   /rehearsal/synthetic/rehearsal_run.py              selftest
 grows-only   /rehearsal/synthetic/synthetic_year.py             main
