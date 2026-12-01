@@ -481,6 +481,41 @@
      "file": ".github/lane/verifier_pass.py",
      "find": "if desc.split(\" \")[1:2] != [head_sha[:12]]:",
      "replace": "if False:"
+    },
+    {
+     "id": "look-alike-app",
+     "why": "only Anthropic's Claude app (by id) marks a Claude session; an app that shares the name does not",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if app.get(\"id\") == CLAUDE_APP_ID:",
+     "replace": "if app.get(\"slug\") == \"claude\":"
+    },
+    {
+     "id": "missing-stamp-is-dalaun",
+     "why": "a record with no app-stamp field can't be shown to be Dalaun",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if \"performed_via_github_app\" not in obj:\n        return \"\"",
+     "replace": "    if \"performed_via_github_app\" not in obj:\n        return OWNER"
+    },
+    {
+     "id": "claim-without-stamp",
+     "why": "a pull request that only claims agent work (label, trailer, text) is not a Claude session's",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if who != SESSION:\n",
+     "replace": "    if who not in (SESSION, OWNER):\n"
+    },
+    {
+     "id": "session-presses-merge",
+     "why": "a Claude session pressing merge as dalaun is never his call",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if who == OWNER:\n        return True, f\"PR #{number}: Dalaun merged it, his call\"",
+     "replace": "    if who in (OWNER, SESSION):\n        return True, f\"PR #{number}: Dalaun merged it, his call\""
+    },
+    {
+     "id": "no-merge-record",
+     "why": "no merge event on record means no one can say Dalaun pressed merge",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    return acted_as(merged[-1]) if merged else \"\"",
+     "replace": "    return acted_as(merged[-1]) if merged else OWNER"
     }
    ]
   },

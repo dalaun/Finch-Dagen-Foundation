@@ -38,12 +38,21 @@ is not a verdict).
       agent that asked (--asked-by) wrote any of it, the report doesn't name
       the full head commit, or (for a pass) a check in GREEN_FIRST isn't green
       on that commit. Never run by the author.
+  verifier_pass.py --session-pr --pr N
+      exit 0 and print the head commit only if a Claude chat session wrote the
+      pull request (GitHub's own Claude-app stamp on it, see acted_as), it comes
+      from this repository and it is ready, not a draft. verifier-run.yml runs
+      this before the foundation badge verifies it. Anything else, or a missing
+      stamp, is a refusal.
   verifier_pass.py --check --pr N
       say whether the pull request's head has a valid pass (exit 0) or not (1)
   verifier_pass.py --audit-recent --since-last-success
       every pull request merged since the last successful audit (less an hour
       of overlap; every merge on record if no audit has succeeded yet): if
       anyone but Dalaun merged it, its merged head had to carry a valid pass.
+      "Dalaun merged it" means GitHub's record of the merge shows his account
+      with no app stamp; a merge pressed through the Claude app is an agent
+      pressing merge, which is always red.
       Exit 1 otherwise, so the audit shows red. A missed or failed audit widens
       the next one instead of leaving merges unaudited (missing means red).
       (A merge made by github-actions starts no push workflow, so the audit
@@ -83,12 +92,46 @@ WRITER_BADGES = {"dalaun-finchdagen-claude[bot]", "dalaun-northstar-claude[bot]"
                  "dalaun-northstar-grokbot[bot]", "dalaun-northstar-muse[bot]"}
 
 
+# Who really acted. GitHub stamps every pull request, issue, comment and event made
+# through an app with that app (performed_via_github_app). Nobody can type that stamp:
+# only a token from the app produces it. Claude chat sessions act on GitHub as dalaun
+# through Anthropic's Claude app, so "dalaun + the Claude app's stamp" is a Claude
+# session, and "dalaun with no stamp" is Dalaun himself (his phone or the website).
+# Analogy: the stamp is the post office's postmark, not a "sent by staff" note the
+# sender writes on the envelope. A label or a commit trailer is the note.
+# Matched by the app's id, which never changes, not its name.
+CLAUDE_APP_ID = 1236702          # app "claude", owner anthropics (read on PR 113, 2026-12-01)
+SESSION = "claude-session"       # a Claude chat session acting as dalaun
+
+
+def acted_as(obj: dict) -> str:
+    """Who acted on a pull request/issue (its user) or an event (its actor), from GitHub's
+    own record. dalaun + Claude app stamp = SESSION; dalaun + another app = 'app:<slug>';
+    dalaun with the stamp field missing altogether = '' (can't tell, so not Dalaun:
+    missing means red); anyone else = their login."""
+    login = ((obj.get("user") or obj.get("actor") or {}).get("login") or "").lower()
+    if login != OWNER:
+        return login
+    if "performed_via_github_app" not in obj:
+        return ""
+    app = obj.get("performed_via_github_app")
+    if not app:
+        return OWNER
+    if app.get("id") == CLAUDE_APP_ID:
+        return SESSION
+    return f"app:{app.get('slug') or app.get('id') or 'unknown'}"
+
+
 def allowed_verifiers(text: str) -> set:
     return {ln.split("#", 1)[0].strip().lower() for ln in text.splitlines()} - {""} - NEVER
 
 
-def writers(pr: dict, commits: list) -> set:
+def writers(pr: dict, commits: list, issue: dict | None = None) -> set:
+    """Everyone who wrote any of the pull request. issue: the pull request's issue record,
+    which carries GitHub's app stamp; a Claude session's pull request adds SESSION."""
     who = {((pr.get("user") or {}).get("login") or "").lower()}
+    if issue is not None:
+        who.add(acted_as(issue))
     for c in commits:
         for k in ("author", "committer"):
             login = ((c.get(k) or {}) or {}).get("login")
@@ -145,15 +188,45 @@ def api(path: str, method: str = "GET", body: dict | None = None):
 
 def pr_state(repo: str, number: int) -> tuple:
     pr = api(f"/repos/{repo}/pulls/{number}")
+    pr["_issue"] = api(f"/repos/{repo}/issues/{number}")  # holds GitHub's app stamp; the pulls record doesn't
     commits = api(f"/repos/{repo}/pulls/{number}/commits?per_page=100")
     statuses = api(f"/repos/{repo}/commits/{pr['head']['sha']}/statuses?per_page=100")
     allowed = allowed_verifiers(VERIFIERS.read_text())
     return pr, commits, statuses, allowed
 
 
+def session_pr(pr: dict, issue: dict) -> tuple:
+    """(ok, why): may the foundation badge verify this pull request? Only when a Claude
+    session wrote it (GitHub's stamp, not a label or a claim in the text), it comes from
+    this repository, and it is ready. Everything else is refused."""
+    head_repo = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
+    base_repo = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+    who = acted_as(issue)
+    if who != SESSION:
+        return False, (f"written by {who or 'someone GitHub has no app record for'}, not a Claude session "
+                       "(the badge verifies only Claude-session work; badge work is verified by a session)")
+    if not head_repo or head_repo != base_repo:
+        return False, f"comes from another repository ({head_repo or 'unknown'})"
+    if pr.get("draft"):
+        return False, "is a draft"
+    if pr.get("state") != "open":
+        return False, "is not open"
+    return True, f"a Claude session's pull request, head {pr['head']['sha']}"
+
+
+def check_session(repo: str, number: int) -> int:
+    pr = api(f"/repos/{repo}/pulls/{number}")
+    ok, why = session_pr(pr, api(f"/repos/{repo}/issues/{number}"))
+    print(("ok    " if ok else "REFUSE  #%d " % number) + why)
+    if ok:
+        with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as fh:
+            fh.write(f"sha={pr['head']['sha']}\n")
+    return 0 if ok else 1
+
+
 def check(repo: str, number: int) -> int:
     pr, commits, statuses, allowed = pr_state(repo, number)
-    ok, why = valid_pass(statuses, pr["head"]["sha"], allowed, writers(pr, commits))
+    ok, why = valid_pass(statuses, pr["head"]["sha"], allowed, writers(pr, commits, pr["_issue"]))
     print(("ok    " if ok else "WAIT  ") + why)
     return 0 if ok else 1
 
@@ -163,7 +236,11 @@ def post(repo: str, number: int, sha: str, login: str, verdict: str, note: str,
     pr, commits, _, allowed = pr_state(repo, number)
     head = pr["head"]["sha"]
     login = login.lower()
-    wrote = writers(pr, commits)
+    wrote = writers(pr, commits, pr["_issue"])
+    if not asked_by.strip():
+        print("REFUSE  no record of who asked for this verdict, so it can't be shown they didn't write it "
+              "(missing means red)")
+        return 1
     if verdict not in VERDICTS:
         print(f"REFUSE  the verdict must be one of {', '.join(VERDICTS)}")
         return 1
@@ -179,6 +256,10 @@ def post(repo: str, number: int, sha: str, login: str, verdict: str, note: str,
     for who in (login, asked_by.lower()):
         if who and who in wrote:
             print(f"REFUSE  {who} wrote part of this pull request; a verifier must not have")
+            if SESSION in wrote and who == OWNER:
+                print("        A Claude session wrote it as dalaun, and every Claude session is dalaun on GitHub, "
+                      "so a run asked for as dalaun can't show it is a different session. Run the workflow "
+                      "'Verifier run (foundation badge)' instead: the badge verifies it under its own name.")
             return 1
     if head not in report:
         print(f"REFUSE  the report does not name the full head commit {head}: a gap does not count as a pass")
@@ -208,14 +289,44 @@ def post(repo: str, number: int, sha: str, login: str, verdict: str, note: str,
     return 0
 
 
+def who_merged(events: list) -> str:
+    """Who pressed merge, from GitHub's own merge event and its app stamp (acted_as).
+    '' when there is no merge event: can't tell, so it is not Dalaun (missing means red)."""
+    merged = [e for e in events if e.get("event") == "merged"]
+    return acted_as(merged[-1]) if merged else ""
+
+
+def owner_merge(number: int, events: list) -> tuple:
+    """(ok, why) for a pull request whose merged_by is dalaun."""
+    who = who_merged(events)
+    if who == OWNER:
+        return True, f"PR #{number}: Dalaun merged it, his call"
+    if who == SESSION:
+        return False, (f"PR #{number}: a Claude session pressed merge as dalaun. Agents never press merge, "
+                       "even with a pass: green agent work merges itself, everything else is Dalaun's")
+    return False, (f"PR #{number}: merged as dalaun, but GitHub's merge record reads "
+                   f"'{who or 'nothing'}', so it can't be shown Dalaun pressed it (missing means red)")
+
+
+def issue_events(repo: str, number: int) -> list:
+    out, page = [], 1
+    while True:
+        got = api(f"/repos/{repo}/issues/{number}/events?per_page=100&page={page}")
+        out += got
+        if len(got) < 100:
+            return out
+        page += 1
+
+
 def audit_one(repo: str, pr: dict) -> tuple:
     merger = ((pr.get("merged_by") or {}).get("login") or "").lower()
     if merger == OWNER:
-        return True, f"PR #{pr['number']}: Dalaun merged it, his call"
+        return owner_merge(pr["number"], issue_events(repo, pr["number"]))
     commits = api(f"/repos/{repo}/pulls/{pr['number']}/commits?per_page=100")
     statuses = api(f"/repos/{repo}/commits/{pr['head']['sha']}/statuses?per_page=100")
     allowed = allowed_verifiers(VERIFIERS.read_text())
-    ok, why = valid_pass(statuses, pr["head"]["sha"], allowed, writers(pr, commits))
+    issue = api(f"/repos/{repo}/issues/{pr['number']}")
+    ok, why = valid_pass(statuses, pr["head"]["sha"], allowed, writers(pr, commits, issue))
     return ok, f"PR #{pr['number']} merged by {merger}: {why}"
 
 
@@ -337,8 +448,62 @@ def selftest() -> int:
     got = merged_since(lambda page: [page1, page2][page - 1], "2026-11-29T20:27:12Z")
     ok(len(got) == 101 and got[-1]["number"] == 200,
        "more than one page of merges in the window: every page is read, nothing before the window")
+    identity_selftest(ok)
     print(f"\n{fails} failed")
     return 1 if fails else 0
+
+
+def identity_selftest(ok) -> None:
+    """Who acted, from GitHub's stamp. Every known-bad case here is a pull request, merge or
+    claim that must NOT read as a Claude session or as Dalaun. ok() is selftest's own."""
+    claude = {"id": CLAUDE_APP_ID, "slug": "claude", "owner": {"login": "anthropics"}}
+    look_alike = {"id": 99, "slug": "claude", "owner": {"login": "someone"}}
+    same = {"head": {"repo": {"full_name": "o/r"}, "sha": "a" * 40}, "base": {"repo": {"full_name": "o/r"}},
+            "draft": False, "state": "open"}
+    session = {"user": {"login": "dalaun"}, "performed_via_github_app": claude}
+    him = {"user": {"login": "dalaun"}, "performed_via_github_app": None}
+    # Real records, as GitHub returned them on 2026-12-01 (trimmed): PR 113's issue, PR 122's merge.
+    ok(acted_as(session) == SESSION, "real shape of PR 113 (dalaun + Claude app stamp): a Claude session")
+    ok(acted_as(him) == OWNER, "dalaun with no app stamp (his phone or the website): Dalaun")
+    ok(acted_as({"user": {"login": "dalaun"}}) == "",
+       "dalaun with the stamp field missing altogether: can't tell, not Dalaun")
+    ok(acted_as({"user": {"login": "dalaun"}, "performed_via_github_app": look_alike}) == "app:claude",
+       "an app that only shares the name 'claude': not a Claude session (matched by id)")
+    ok(acted_as({"user": {"login": "stranger"}, "performed_via_github_app": claude}) == "stranger",
+       "a stranger's own Claude session: the stranger, never a Claude session of Dalaun's")
+    ok(acted_as({"user": {"login": "dalaun-finchdagen-claude[bot]"},
+                 "performed_via_github_app": None}) == "dalaun-finchdagen-claude[bot]", "the badge: the badge")
+    # Who may the badge verify? Only a Claude session's own ready pull request from this repo.
+    ok(session_pr(same, session)[0], "a Claude session's ready pull request: the badge may verify it")
+    ok(not session_pr(same, him)[0], "Dalaun's own pull request: refused")
+    labelled = {**him, "labels": [{"name": "agent"}], "body": "Agent work.\n\nAgent-Session: claude"}
+    ok(not session_pr(same, labelled)[0],
+       "known-bad: a pull request that CLAIMS agent work (label, trailer, text) without GitHub's stamp: refused")
+    ok(not session_pr(same, {"user": {"login": "dalaun"}})[0], "no stamp field at all: refused")
+    ok(not session_pr(same, {"user": {"login": "stranger"}, "performed_via_github_app": claude})[0],
+       "a stranger's Claude session: refused")
+    fork = {**same, "head": {"repo": {"full_name": "stranger/r"}, "sha": "a" * 40}}
+    ok(not session_pr(fork, session)[0], "a Claude-stamped pull request from a fork: refused")
+    ok(not session_pr({**same, "draft": True}, session)[0], "a draft: refused")
+    ok(not session_pr({**same, "state": "closed"}, session)[0], "a closed pull request: refused")
+    # Writers: a session's pull request is the session's, so a run asked for as dalaun stays refused,
+    # and the badge (which wrote none of it) may ask.
+    wrote = writers({"user": {"login": "dalaun"}}, [{"author": {"login": "claude"}, "committer": {"login": "claude"}}],
+                    session)
+    ok(SESSION in wrote and OWNER in wrote, "a session's pull request: written by the session and by dalaun")
+    ok("dalaun-finchdagen-claude[bot]" not in wrote, "the foundation badge wrote none of it, so it may verify it")
+    # Merges: Dalaun pressing merge is his call; a session pressing it never is.
+    merged = lambda actor, app: [{"event": "ready_for_review", "actor": {"login": "dalaun"},
+                                  "performed_via_github_app": None},
+                                 {"event": "merged", "actor": {"login": actor}, "performed_via_github_app": app}]
+    ok(owner_merge(122, merged("dalaun", None))[0], "real shape of PR 122's merge (dalaun, no stamp): his call")
+    ok(not owner_merge(1, merged("dalaun", claude))[0],
+       "known-bad: a Claude session pressing merge as dalaun: red, even with a pass")
+    ok(not owner_merge(1, merged("dalaun", look_alike))[0], "a merge pressed through another app: red")
+    ok(not owner_merge(1, [{"event": "closed", "actor": {"login": "dalaun"}, "performed_via_github_app": None}])[0],
+       "no merge event on record: red (can't tell who pressed merge)")
+    ok(not owner_merge(1, [{"event": "merged", "actor": {"login": "dalaun"}}])[0],
+       "a merge event with the stamp field missing: red")
 
 
 def main() -> int:
@@ -353,6 +518,8 @@ def main() -> int:
     ap.add_argument("--asked-by", default="", help="the login that dispatched the verifier run")
     ap.add_argument("--post", action="store_true")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--session-pr", action="store_true",
+                    help="exit 0 only for a Claude session's ready pull request from this repository")
     ap.add_argument("--audit-recent", action="store_true")
     ap.add_argument("--days", type=int, default=None)
     ap.add_argument("--since-last-success", action="store_true",
@@ -365,6 +532,8 @@ def main() -> int:
         return audit_recent(a.repo, a.days)
     if a.check:
         return check(a.repo, a.pr)
+    if a.session_pr:
+        return check_session(a.repo, a.pr)
     if a.post:
         report = Path(a.report).read_text() if a.report else ""
         return post(a.repo, a.pr, a.sha or "", a.login or "", a.verdict.upper(), a.note, report, a.asked_by)
