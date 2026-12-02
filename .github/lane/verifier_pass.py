@@ -423,6 +423,28 @@ def owner_merge(number: int, events: list) -> tuple:
                    f"'{who or 'nothing'}', so it can't be shown Dalaun pressed it (missing means red)")
 
 
+def carried_in(number: int, events: list, carriers: dict, head_in) -> tuple | None:
+    """(ok, why) when GitHub marked this pull request merged only because its commits came in with
+    another pull request's merge: no merge event of its own, a closing event on a merge commit that
+    is in `carriers` ({merge commit: (that pull request's number, whether it passed on its own)}),
+    and its head inside that merge commit (head_in). It counts exactly as well as that merge does.
+    None when it isn't carried, so the missing merge record stays red."""
+    if any(e.get("event") == "merged" for e in events):
+        return None
+    for e in events:
+        sha = e.get("commit_id") or ""
+        if e.get("event") != "closed" or sha not in carriers:
+            continue
+        carrier, ok = carriers[sha]
+        if carrier == number or not head_in(sha):
+            continue
+        if ok:
+            return True, (f"PR #{number}: no merge of its own; its commits came in with PR #{carrier}'s "
+                          "merge, which passed")
+        return False, (f"PR #{number}: its commits came in with PR #{carrier}'s merge, which did not pass")
+    return None
+
+
 def issue_events(repo: str, number: int) -> list:
     out, page = [], 1
     while True:
@@ -507,9 +529,22 @@ def audit_recent(repo: str, days: int | None) -> int:
     print(f"window: {why} ({since})")
     pulls = merged_since(lambda page: api(f"/repos/{repo}/pulls?state=closed&sort=updated&direction=desc"
                                           f"&per_page=100&page={page}"), since)
+    full = [api(f"/repos/{repo}/pulls/{p['number']}") for p in pulls]
+    results = [audit_one(repo, pr) for pr in full]
+    # A pull request GitHub marked merged only because its commits came in with another one's merge
+    # (L63): judge it by that merge. Carriers are pull requests with a merge of their own (a carried one shares its carrier's merge commit
+    # and must not stand in for it).
+    carriers = {pr.get("merge_commit_sha"): (pr["number"], ok)
+                for pr, (ok, _) in zip(full, results)
+                if pr.get("merge_commit_sha") and (pr.get("merged_by") or {}).get("login")}
     bad = 0
-    for p in pulls:
-        ok, why = audit_one(repo, api(f"/repos/{repo}/pulls/{p['number']}"))
+    for pr, (ok, why) in zip(full, results):
+        if not ok and not ((pr.get("merged_by") or {}).get("login")):
+            head_in = lambda sha, pr=pr: api(f"/repos/{repo}/compare/{pr['head']['sha']}...{sha}").get(
+                "status") in ("ahead", "identical")
+            got = carried_in(pr["number"], issue_events(repo, pr["number"]), carriers, head_in)
+            if got:
+                ok, why = got
         print(("pass  " if ok else "FAIL  ") + why)
         bad += not ok
     if bad:
@@ -657,6 +692,23 @@ def selftest() -> int:
 def identity_selftest(ok) -> None:
     """Who acted, from GitHub's stamp. Every known-bad case here is a pull request, merge or
     claim that must NOT read as a Claude session or as Dalaun. ok() is selftest's own."""
+    # L63: a pull request carried into main by another's merge.
+    closed_on = lambda sha: [{"event": "closed", "commit_id": sha, "actor": {"login": "dalaun"},
+                              "performed_via_github_app": None}]
+    yes, no = (lambda sha: True), (lambda sha: False)
+    got = carried_in(128, closed_on("m129"), {"m129": (129, True)}, yes)
+    ok(bool(got) and got[0], "carried: no merge of its own, commits came in with a merge that passed: pass")
+    got = carried_in(128, closed_on("m129"), {"m129": (129, False)}, yes)
+    ok(bool(got) and not got[0], "carried by a merge that did not pass: red")
+    ok(carried_in(128, closed_on("m129"), {"m129": (129, True)}, no) is None,
+       "carried claim whose head is not inside that merge: not carried (stays red)")
+    ok(carried_in(128, closed_on("mx"), {"m129": (129, True)}, yes) is None,
+       "closed on a commit that is no other pull request's merge: not carried (stays red)")
+    ok(carried_in(128, closed_on("m129") + [{"event": "merged", "commit_id": "m129"}],
+                  {"m129": (129, True)}, yes) is None,
+       "a pull request with its own merge event is judged by that merge, not as carried")
+    ok(carried_in(129, closed_on("m129"), {"m129": (129, True)}, yes) is None,
+       "a merge can't carry itself")
     claude = {"id": CLAUDE_APP_ID, "slug": "claude", "owner": {"login": "anthropics"}}
     look_alike = {"id": 99, "slug": "claude", "owner": {"login": "someone"}}
     same = {"head": {"repo": {"full_name": "o/r"}, "sha": "a" * 40}, "base": {"repo": {"full_name": "o/r"}},

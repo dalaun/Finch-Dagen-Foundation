@@ -573,6 +573,20 @@
      "find": "    missing = unproven(cases, report)\n    if not missing:",
      "replace": "    missing = []\n    if not missing:",
      "expect": "FAIL  kb-lines: a report with the printed lines pasted but not filled in"
+    },
+    {
+     "id": "carried-without-carrier-pass",
+     "why": "a pull request carried in by another's merge counts only if that merge passed",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "        if ok:\n            return True, (f\"PR #{number}: no merge of its own;",
+     "replace": "        if True:\n            return True, (f\"PR #{number}: no merge of its own;"
+    },
+    {
+     "id": "carried-head-unchecked",
+     "why": "a carried claim counts only when the pull request's head is inside that merge",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if carrier == number or not head_in(sha):",
+     "replace": "if carrier == number:"
     }
    ]
   },
