@@ -16,9 +16,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the privacy check reads every commit in the pull request, not just the last
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Privacy check's own cases
+        run: python3 .github/privacy/privacy_check.py --selftest
+      - name: Agent rules - AGENTS.md, its sections, its pinned Ponytail copy, and the pointers that bring it to each agent
+        run: python3 .github/agent-rules/agent_rules_check.py
+      - name: Agent rules check's own cases
+        run: python3 .github/agent-rules/agent_rules_check.py --selftest
       - run: pip install rdflib pyshacl
       - name: OWL lint (hasValue on a class, restrictions on rdf:type, doubled onProperty)
         run: python3 validate_owl_lint.py
@@ -64,3 +72,18 @@ jobs:
         run: python3 rehearsal/transition_twin.py --selftest
       - name: Vocabulary and compliance layers stay separated, with the same content as the original
         run: python3 validate_separated.py
+      # Last, so a missing list never hides the other checks' results.
+      # The list of private words lives in the repository secret PRIVATE_TERMS, never in this public
+      # repository. The check prints a term only by its number. With no list this step is red.
+      - name: Privacy - no secret, contact detail or private term in the change, any of its commits, or its title and body
+        if: github.event_name == 'pull_request'
+        env:
+          PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+        run: >-
+          python3 .github/privacy/privacy_check.py --require-terms
+          --diff ${{ github.event.pull_request.base.sha }} --head ${{ github.event.pull_request.head.sha }}
+      - name: Privacy - no secret, contact detail or private term anywhere in the repository
+        if: github.event_name != 'pull_request'
+        env:
+          PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+        run: python3 .github/privacy/privacy_check.py --require-terms
