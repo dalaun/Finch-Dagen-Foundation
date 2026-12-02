@@ -500,6 +500,41 @@
      "replace": "if False:"
     },
     {
+     "id": "look-alike-app",
+     "why": "only Anthropic's Claude app (by id) marks a Claude session; an app that shares the name does not",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if app.get(\"id\") == CLAUDE_APP_ID:",
+     "replace": "if app.get(\"slug\") == \"claude\":"
+    },
+    {
+     "id": "missing-stamp-is-dalaun",
+     "why": "a record with no app-stamp field can't be shown to be Dalaun",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if \"performed_via_github_app\" not in obj:\n        return \"\"",
+     "replace": "    if \"performed_via_github_app\" not in obj:\n        return OWNER"
+    },
+    {
+     "id": "claim-without-stamp",
+     "why": "a pull request that only claims agent work (label, trailer, text) is not a Claude session's",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if who != SESSION:\n",
+     "replace": "    if who not in (SESSION, OWNER):\n"
+    },
+    {
+     "id": "session-presses-merge",
+     "why": "a Claude session pressing merge as dalaun is never his call",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if who == OWNER:\n        return True, f\"PR #{number}: Dalaun merged it, his call\"",
+     "replace": "    if who in (OWNER, SESSION):\n        return True, f\"PR #{number}: Dalaun merged it, his call\""
+    },
+    {
+     "id": "no-merge-record",
+     "why": "no merge event on record means no one can say Dalaun pressed merge",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    return acted_as(merged[-1]) if merged else \"\"",
+     "replace": "    return acted_as(merged[-1]) if merged else OWNER"
+    },
+    {
      "id": "kb-red-not-required",
      "why": "a KB line must say RED: a case never seen red does not count as proven",
      "file": ".github/lane/verifier_pass.py",
@@ -538,6 +573,20 @@
      "find": "    missing = unproven(cases, report)\n    if not missing:",
      "replace": "    missing = []\n    if not missing:",
      "expect": "FAIL  kb-lines: a report with the printed lines pasted but not filled in"
+    },
+    {
+     "id": "carried-without-carrier-pass",
+     "why": "a pull request carried in by another's merge counts only if that merge passed",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "        if ok:\n            return True, (f\"PR #{number}: no merge of its own;",
+     "replace": "        if True:\n            return True, (f\"PR #{number}: no merge of its own;"
+    },
+    {
+     "id": "carried-head-unchecked",
+     "why": "a carried claim counts only when the pull request's head is inside that merge",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if carrier == number or not head_in(sha):",
+     "replace": "if carrier == number:"
     }
    ]
   },
