@@ -2,7 +2,8 @@
 """Agent rules check: the rules every agent here follows are present, reachable and unchanged.
 
 Red when any of these is missing (missing means red):
-  - AGENTS.md, with every required section, each with text under it;
+  - AGENTS.md, with every required section, each with text under it, and the paid-usage section
+    still carrying its four clauses (a hollowed rule is red, not only a deleted one);
   - CLAUDE.md importing it (a line '@AGENTS.md'), so Claude Code loads it;
   - docs/ponytail-AGENTS.md, byte for byte the pinned Ponytail v5.3.2 copy (sha256 below);
   - rehearsal/loop/DAILY-RUN.md naming AGENTS.md, and the foundation badge's prompt still making
@@ -32,7 +33,18 @@ SECTIONS = [
     "### Nothing private in this public repository",
     "### Lanes",
     "### A new check proves it can fail",
+    "### Paid usage is off until Dalaun says yes",
     "### What waits for Dalaun",
+]
+# A section can be present and hollowed. These clauses must stay in the paid-usage section
+# (checked with whitespace collapsed); dropping one is red. Added 2026-12-02 after the Nov 1
+# paid-agent restarts (findings ledger L64).
+PAID = "### Paid usage is off until Dalaun says yes"
+PAID_CLAUSES = [
+    "without Dalaun's own yes for that run",
+    "A plan limit that runs out means stop and report",
+    "A crash means stop and report. Never restart a paid run without a new yes",
+    "Every paid pool has a hard cap and one owner",
 ]
 BADGE = ".github/workflows/foundation-badge.yml"
 BADGE_PHRASES = ["rehearsal/loop/DAILY-RUN.md", "DAILY-RUN.md itself and the files it names"]
@@ -70,6 +82,12 @@ def check(root: Path) -> list[str]:
                 bad.append(f"AGENTS.md has no section '{h}'")
             elif not body:
                 bad.append(f"AGENTS.md section '{h}' is empty")
+        paid = section_body(agents, PAID)
+        if paid:
+            flat = re.sub(r"\s+", " ", paid)
+            for c in PAID_CLAUSES:
+                if c not in flat:
+                    bad.append(f"AGENTS.md section '{PAID}' no longer says '{c}' (the rule was hollowed)")
     claude = read(root, "CLAUDE.md")
     if claude is None or "@AGENTS.md" not in [l.strip() for l in claude.splitlines()]:
         bad.append("CLAUDE.md is missing or does not import AGENTS.md (a line '@AGENTS.md')")
@@ -128,6 +146,16 @@ def selftest() -> int:
         body = section_body(t, "### Lanes")
         (root / "AGENTS.md").write_text(t.replace(body, "", 1))
         ok(any("'### Lanes' is empty" in b for b in check(root)), "a required section emptied: red")
+        fresh()
+        edit("AGENTS.md", "### Paid usage is off until Dalaun says yes", "### Paid usage")
+        ok(any("Paid usage is off" in b for b in check(root)), "the paid-usage section renamed: red")
+        fresh()
+        edit("AGENTS.md", "A crash means stop and report. Never restart a paid run without a new yes.",
+             "A crash means try again.")
+        ok(any("hollowed" in b and "A crash" in b for b in check(root)), "the paid-usage crash clause dropped: red")
+        fresh()
+        edit("AGENTS.md", "without Dalaun's own yes for that run", "when it helps")
+        ok(any("hollowed" in b for b in check(root)), "the paid-usage yes clause dropped: red")
         fresh()
         edit("CLAUDE.md", "@AGENTS.md", "see AGENTS.md")
         ok(any("CLAUDE.md" in b for b in check(root)), "CLAUDE.md no longer imports AGENTS.md: red")
