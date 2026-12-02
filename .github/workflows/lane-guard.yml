@@ -17,6 +17,7 @@ on:
 permissions:
   contents: write        # needed to turn auto-merge on
   pull-requests: write
+  actions: read          # when the lane audit last succeeded
 
 concurrency:
   group: lane-guard-${{ github.event.pull_request.number }}
@@ -33,6 +34,10 @@ jobs:
           persist-credentials: false
       - name: The guard's own cases
         run: python3 .github/lane/lane_guard.py --selftest
+      - name: The lane audit is still running (red when it has not succeeded on main in 36 hours)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/lane/verifier_pass.py --audit-fresh
       - name: Decide the lane
         id: lane
         env:

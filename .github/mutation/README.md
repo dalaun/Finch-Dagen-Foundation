@@ -18,6 +18,9 @@ the commit, once clean and once per mutant. It goes red when:
 | NOT WIRED | no pull-request workflow runs the check | add a step to a workflow |
 | UNLISTED | a file looks like a check but has no entry | add an entry, or exempt it with a reason |
 | KILLED | a gap marked `pending` is now caught | drop `pending` so it stays closed |
+| WEAKENED | main's version of a changed or dropped known-bad case is no longer caught | restore the case, or fix the check |
+| DROPPED | a check was taken out of checks.json while its files remain | put the entry back |
+| BASE | main's checks.json could not be read | fix the base ref; nothing is compared until it reads |
 
 ```
 python3 .github/mutation/mutation_guard.py --list        inventory: in CI? how many known-bad cases?
@@ -53,6 +56,20 @@ every run and does not count as coverage.
 counts only if a pull-request workflow whose path filter covers the check's
 sources runs it, with no `if:` that can skip it and no `continue-on-error`. A
 command inside a comment does not count.
+
+The step is read line by line, not searched as text. The command must start a
+top-level command of the step. It does not count when it sits inside an `if`,
+loop or function, inside an `echo` or quotes, after an `exit`, `return`,
+`set +e` or `trap`, when `||` follows it, when it runs in the background, when
+the step uses a custom shell, when the trigger's `types` leave out `opened` or
+`synchronize`, when the trigger's `branches` do not take `main`, or when its
+job needs a job that can be skipped.
+
+Known-bad cases are also compared with main's (`--base`, default `HEAD^1`). A
+case whose content changed, or that was dropped, is run in main's version
+against this commit: still caught is fine, text gone is "retired", anything
+else is WEAKENED. So a rule cannot be loosened by swapping its case for an easy
+one in the same pull request.
 
 ## Reuse
 

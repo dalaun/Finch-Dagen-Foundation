@@ -147,10 +147,20 @@ def known_bad(tree: Path) -> dict:
 NUMBER = re.compile(r"(?<![A-Za-z_])\d+(?:\.\d+)?(?![A-Za-z_\d])")
 
 
+def mask(line: str) -> str:
+    """A bare number (a count, a total, a day count) becomes '#'. A number in a citation stays,
+    because it names the case: '674(b)(6)' and '674(b)(7)' are two cases, not one. A number counts
+    as a citation part when a '(' follows it, or it sits alone inside '(...)'."""
+    def sub(m):
+        before, after = line[m.start() - 1:m.start()], line[m.end():m.end() + 1]
+        return m[0] if after == "(" or (before == "(" and after == ")") else "#"
+    return NUMBER.sub(sub, line)
+
+
 def cases(code: int, text: str) -> set:
     """The passing cases of one self-test run, by their own lines. A bare number in a message
     (a count, a total) is ignored so it does not read as a new case; a name with a number in it
-    (SK1, Q36, PK2) is kept. Two lines that read the same are two cases, not one.
+    (SK1, Q36, PK2) or a citation (674(b)(6)) is kept. Two lines that read the same are two cases, not one.
     A red run passes no case."""
     if code:
         return set()
@@ -158,7 +168,7 @@ def cases(code: int, text: str) -> set:
     found = set()
     for ln in text.splitlines():
         if OK_LINE.match(ln):
-            key = NUMBER.sub("#", " ".join(ln.split()[1:]))
+            key = mask(" ".join(ln.split()[1:]))
             seen[key] = seen.get(key, 0) + 1
             found.add(key if seen[key] == 1 else f"{key} (copy {seen[key]})")
     return found or {"(green, prints no cases)"}
@@ -166,13 +176,22 @@ def cases(code: int, text: str) -> set:
 
 def selftests(tree: Path, grader: Path, only: set | None = None) -> dict:
     """Cases passing in each self-test that main's checks.json lists (main's list, so a
-    pull request cannot hide a self-test by dropping its entry)."""
+    pull request cannot hide a self-test by dropping its entry). On main itself a listed
+    self-test that is red or missing is Unmeasured, not 'no cases': red on main scores none,
+    and none on main can never drop, so the gate would be blind to it. The one exception is a
+    self-test main marks pending because its files have not landed."""
     out = {}
+    on_main = tree.resolve() == grader.resolve()
     for c in checks_config(grader).get("checks", []):
         cmd = c.get("run", "")
         if c["id"] == SELF_ID or "--selftest" not in cmd.split() or (only and c["id"] not in only):
             continue
+        if on_main and c.get("pending") and any(not (tree / r).exists() for r in c.get("requires", [])):
+            continue
         code, text = run(cmd, tree, c.get("timeout", 900), shell=True)
+        if on_main and code:
+            raise Unmeasured(f"main's self-test {c['id']} is red or missing (exit {code}), so a drop in it "
+                             f"cannot be seen: {text.strip()[-200:]}")
         out[f"selftest {c['id']}"] = cases(code, text)
     return out
 
@@ -314,13 +333,26 @@ def label_ok(labeler: str, labeled_at: str, owner: str, pushed_at: str, moved_at
     return True, f"the owner put the label on at {labeled_at}, after the latest push at {pushed_at}"
 
 
+GATE_CMD = 'python3 "$RUNNER_TEMP/main/.github/team-score/team_score.py"'
+OWNER_OK_EXPR = "${{ needs.owner-ok.result == 'success' && needs.owner-ok.outputs.ok == 'true' }}"
+OK_FROM_GATE = "ok=$(printf '%s\\n' \"$out\" | sed -n 's/^ok=//p')"
+
+
+def _guard():
+    sys.path.insert(0, str(REPO / ".github" / "mutation"))
+    import mutation_guard  # noqa: E402  the guard's reader: text in a workflow is not a run
+    return mutation_guard
+
+
 def workflow_problems(path: Path) -> list[str]:
-    """The gate's own workflow must fail closed: the gate runs even when the label check fails,
-    and the owner's OK counts only when that check succeeded."""
+    """The gate's own workflow must fail closed, read by its structure, not its text: the gate
+    runs even when the label check fails, the verdict step really runs main's gate, and the
+    owner's OK counts only when the label check succeeded for this pull request's latest push."""
     try:
         import yaml
         wf = yaml.safe_load(path.read_text())
-    except Exception as e:  # missing PyYAML or a broken file: cannot prove it, so red
+        mg = _guard()
+    except Exception as e:  # missing PyYAML, the guard or a broken file: cannot prove it, so red
         return [f"cannot read {path.name}: {e}"]
     jobs = wf.get("jobs") or {}
     gate, owner = jobs.get("gate") or {}, jobs.get("owner-ok") or {}
@@ -328,15 +360,55 @@ def workflow_problems(path: Path) -> list[str]:
     if str(gate.get("if", "")).strip() != "${{ !cancelled() }}":
         probs.append("gate job lacks 'if: ${{ !cancelled() }}': a failed label check would skip the gate, "
                      "and a skipped required check counts as passing")
-    env = " ".join(str((st.get("env") or {}).get("OWNER_OK", "")) for st in gate.get("steps") or [])
-    if "needs.owner-ok.result == 'success'" not in env:
-        probs.append("OWNER_OK does not require the label check to have succeeded")
-    text = json.dumps(owner)
-    if "--label-ok" not in text or "head_sha" not in text:
+    for name, job in (("gate", gate), ("owner-ok", owner)):
+        if job.get("continue-on-error") not in (None, False):
+            probs.append(f"{name} job has continue-on-error, so its red would not count")
+    verdicts = [st for st in gate.get("steps") or [] if "OWNER_OK" in (st.get("env") or {})]
+    if len(verdicts) != 1:
+        probs.append("the gate job needs exactly one verdict step (the one with OWNER_OK)")
+    for st in verdicts:
+        if " ".join(str(st["env"]["OWNER_OK"]).split()) != OWNER_OK_EXPR:
+            probs.append("OWNER_OK is not exactly 'the label check succeeded and said ok', so an OK could "
+                         "come from a failed or skipped label check")
+        if st.get("if") is not None or st.get("continue-on-error") not in (None, False):
+            probs.append("the verdict step has an 'if' or continue-on-error, so its red may not count")
+        ran, why = mg.runs_cmd(str(st.get("run") or ""), GATE_CMD, st.get("shell"))
+        if not ran:
+            probs.append(f"the verdict step does not really run main's gate: {why}")
+    if owner.get("if") is not None:
+        probs.append("owner-ok job has an 'if', so the label check may not run")
+    oks = [st for st in owner.get("steps") or [] if isinstance(st, dict) and st.get("id") == "ok"]
+    if len(oks) != 1:
+        probs.append("owner-ok needs exactly one step with id 'ok'")
+        return probs
+    st = oks[0]
+    body = str(st.get("run") or "")
+    lines = mg.logical_lines(body)
+    if st.get("if") is not None or st.get("continue-on-error") not in (None, False):
+        probs.append("the label check step has an 'if' or continue-on-error")
+    if not lines or lines[0] != "set -euo pipefail":
+        probs.append("the label check step does not start with 'set -euo pipefail'")
+    bare = re.sub(r"'[^']*'", "''", re.sub(r'"(?:[^"\\]|\\.)*"', '""', "\n".join(lines)))
+    if "||" in bare:  # outside quotes and comments: an awk program's || is not the shell's
+        probs.append("the label check step has an '||', which can swallow a failure")
+    for ln in lines:
+        for seg in re.split(r"\s*(?:&&|;)\s*", ln):
+            if re.match(r"^ok=", seg) and seg not in ("ok=false", OK_FROM_GATE):
+                probs.append(f"the label check sets ok another way ('{seg[:60]}'): only main's gate may say ok")
+    text = norm_ws(body)
+    if "--label-ok" not in text or "$HEAD_SHA" not in text:
         probs.append("owner-ok does not check the label against the latest push time")
     if "head_ref_force_pushed" not in text or "--moved-at" not in text:
         probs.append("owner-ok does not count a force-push back to an older commit as a push")
+    runs = next((ln for ln in lines if "actions/runs?head_sha=$HEAD_SHA" in ln), "")
+    if not ("--paginate" in runs and "event=pull_request" in runs and ".number == $PR" in runs):
+        probs.append("owner-ok's push time is not this pull request's own first run for the commit (all pages, "
+                     "pull_request runs naming this PR): a commit pushed to another branch first would date it early")
     return probs
+
+
+def norm_ws(s: str) -> str:
+    return " ".join(s.split())
 
 
 def table(before: dict, after: dict) -> list[str]:
@@ -438,6 +510,59 @@ def selftest() -> int:
           "a force-push before the label and the push: the label still counts")
     probs = workflow_problems(WORKFLOW)
     check(not probs, "the gate's own workflow fails closed" + (f": {probs}" if probs else ""))
+    # Text is not a run (Grokbot H1): each of these keeps the words the old substring test looked for.
+    wtext = WORKFLOW.read_text()
+    gate_call = 'python3 "$RUNNER_TEMP/main/.github/team-score/team_score.py" "${args[@]}"'
+    ok_call = "out=$(python3 .github/team-score/team_score.py --label-ok"
+    runs_q = '"repos/$REPO/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100"'
+    bad_wfs = {
+        "'|| true' after main's gate in the verdict step": wtext.replace(gate_call, gate_call + " || true"),
+        "main's gate only inside an echo": wtext.replace(gate_call, "echo '" + gate_call + "'"),
+        "an 'exit 0' before main's gate": wtext.replace("          # Main's copy of the gate", "          exit 0\n          # Main's copy of the gate"),
+        "'|| true' inside OWNER_OK": wtext.replace("needs.owner-ok.outputs.ok == 'true' }}", "needs.owner-ok.outputs.ok == 'true' || true }}"),
+        "continue-on-error on the verdict step": wtext.replace("      - name: No team score goes down\n",
+                                                               "      - name: No team score goes down\n        continue-on-error: true\n"),
+        "'ok=true' set by hand in the label check": wtext.replace('          echo "ok=$ok" >> "$GITHUB_OUTPUT"',
+                                                                  '          ok=true\n          echo "ok=$ok" >> "$GITHUB_OUTPUT"'),
+        "'|| true' after the label check's gate call": wtext.replace(ok_call, "out=$(python3 .github/team-score/team_score.py --label-ok || true"),
+        "push time from any branch's runs, first page only (H3)": wtext.replace(
+            "--paginate " + runs_q, runs_q.replace("&event=pull_request", "")),
+    }
+    wtmp = Path(tempfile.mkdtemp(prefix="team-score-wf-"))
+    try:
+        for label, text in bad_wfs.items():
+            if text == wtext:
+                check(False, f"workflow case '{label}' changed nothing (stale case)")
+                continue
+            (wtmp / "team-score.yml").write_text(text)
+            check(bool(workflow_problems(wtmp / "team-score.yml")), f"the gate's workflow with {label}: red")
+    finally:
+        shutil.rmtree(wtmp, ignore_errors=True)
+    # Citations name cases (Grokbot H5): 674(b)(6) and 674(b)(7) are two cases; a count in parentheses is not.
+    cite = {"selftest s": cases(0, "ok    withhold income: non-grantor (674(b)(6))\n")}
+    check(not verdict(cite, {"selftest s": cases(0, "ok    withhold income: non-grantor (674(b)(7))\n")}, None)[0],
+          "a case citing 674(b)(6) swapped for one citing 674(b)(7): red")
+    check(not drops({"selftest s": cases(0, "ok    PK1 fails (2 of 3 traced)\n")},
+                    {"selftest s": cases(0, "ok    PK1 fails (3 of 4 traced)\n")}),
+          "a count inside parentheses changing is not a new case")
+    # Missing on main is red too (Grokbot H4): a self-test listed on main and red there is unmeasured.
+    ft = Path(tempfile.mkdtemp(prefix="team-score-main-"))
+    try:
+        (ft / ".github" / "mutation").mkdir(parents=True)
+        (ft / "st.py").write_text("import sys\nprint('ok    one case')\nsys.exit(1)\n")
+        (ft / ".github" / "mutation" / "checks.json").write_text(json.dumps({"checks": [
+            {"id": "st", "run": "python3 st.py --selftest"},
+            {"id": "later", "run": "python3 later.py --selftest", "requires": ["later.py"], "pending": "x"}]}))
+        try:
+            selftests(ft, ft)
+            check(False, "a self-test red on main is unmeasured, not 'no cases'")
+        except Unmeasured:
+            check(True, "a self-test red on main is unmeasured, not 'no cases'")
+        (ft / "st.py").write_text("print('ok    one case')\n")
+        check(selftests(ft, ft) == {"selftest st": {"one case"}},
+              "a self-test main marks pending (its files not landed) is skipped, not red")
+    finally:
+        shutil.rmtree(ft, ignore_errors=True)
 
     tmp = Path(tempfile.mkdtemp(prefix="team-score-selftest-"))
     try:

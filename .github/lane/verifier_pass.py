@@ -352,6 +352,29 @@ def window_start(runs: list) -> tuple[str, str]:
     return iso(t), f"since the last successful audit at {good[-1]}, less an hour"
 
 
+FRESH_HOURS = 36  # the audit runs daily; a day and a half without a good one means it stopped
+
+
+def audit_fresh(runs: list, now: float, hours: int = FRESH_HOURS) -> tuple[bool, str]:
+    """A missing run is not green (Grokbot H6): red when the lane audit has not succeeded on main
+    within the last `hours` (a disabled schedule, a broken workflow), or never has."""
+    good = sorted(r["created_at"] for r in runs if r.get("conclusion") in ("success",))
+    if not good:
+        return False, "no successful lane audit on main on record, so merges are not being audited"
+    age = (now - calendar.timegm(time.strptime(good[-1], "%Y-%m-%dT%H:%M:%SZ"))) / 3600
+    if age > hours:
+        return False, (f"the last successful lane audit on main was {age:.0f} hours ago ({good[-1]}), more than "
+                       f"{hours}: the audit has stopped, so merges are not being audited")
+    return True, f"the last successful lane audit on main was {age:.0f} hours ago ({good[-1]})"
+
+
+def check_fresh(repo: str) -> int:
+    runs = api(f"/repos/{repo}/actions/workflows/{AUDIT_WORKFLOW}/runs?branch=main&status=success&per_page=20")
+    ok, why = audit_fresh(runs.get("workflow_runs", []), time.time())
+    print(("ok    " if ok else "RED   ") + why)
+    return 0 if ok else 1
+
+
 def merged_since(fetch, since: str) -> list:
     """Every pull request into main merged at or after since. fetch(page) gives one page of closed
     pull requests, newest update first; pages are read until one ends before since."""
@@ -506,6 +529,15 @@ def selftest() -> int:
     got = merged_since(lambda page: [page1, page2][page - 1], "2026-11-29T20:27:12Z")
     ok(len(got) == 101 and got[-1]["number"] == 200,
        "more than one page of merges in the window: every page is read, nothing before the window")
+    # A missing run is not green (H6): the lane audit itself must have run lately.
+    now = calendar.timegm(time.strptime("2026-12-01T12:00:00Z", "%Y-%m-%dT%H:%M:%SZ"))
+    ok(audit_fresh([{"created_at": "2026-12-01T00:00:00Z", "conclusion": "success"}], now)[0],
+       "a lane audit 12 hours ago: fresh")
+    ok(not audit_fresh([{"created_at": "2026-11-29T23:00:00Z", "conclusion": "success"}], now)[0],
+       "the last good lane audit 37 hours ago: red (the audit stopped)")
+    ok(not audit_fresh([{"created_at": "2026-12-01T11:00:00Z", "conclusion": "failure"}], now)[0],
+       "only a failed lane audit lately: red")
+    ok(not audit_fresh([], now)[0], "no lane audit on record: red")
     print(f"\n{fails} failed")
     return 1 if fails else 0
 
@@ -530,10 +562,14 @@ def main() -> int:
     ap.add_argument("--days", type=int, default=None)
     ap.add_argument("--since-last-success", action="store_true",
                     help="audit every merge since the last successful audit (the default when --days is not given)")
+    ap.add_argument("--audit-fresh", action="store_true",
+                    help="red when the lane audit has not succeeded on main in the last 36 hours")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
+    if a.audit_fresh:
+        return check_fresh(a.repo)
     if a.audit_recent:
         return audit_recent(a.repo, a.days)
     if a.check:
