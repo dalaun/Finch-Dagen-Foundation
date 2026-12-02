@@ -65,8 +65,10 @@ jobs:
               # A force-push or restore can make an older commit head again; that counts as a push too.
               moved=$(printf '%s\n' "$events" | awk -F'\t' '$1 == "head_ref_force_pushed" || $1 == "head_ref_restored" {t = $4} END {print t}')
               # The latest push's time is GitHub's own: when the first workflow run for that commit was created.
-              pushed=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=100" \
-                --jq '[.workflow_runs[].created_at] | min // ""')
+              # Only this pull request's own runs for the commit, every page: a commit pushed to another
+              # branch first has older runs there, which would date the push too early.
+              pushed=$(gh api --paginate "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" \
+                --jq ".workflow_runs[] | select(any(.pull_requests[]?; .number == $PR)) | .created_at" | sort | sed -n 1p)
               out=$(python3 .github/team-score/team_score.py --label-ok --owner "$OWNER" \
                 --labeler "${last%% *}" --labeled-at "${last#* }" --pushed-at "$pushed" --moved-at "$moved")
               echo "$out"
