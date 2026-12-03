@@ -726,6 +726,14 @@
      "find": "    if daily is None or \"AGENTS.md\" not in daily:",
      "replace": "    if daily is None:",
      "expect": "FAIL  DAILY-RUN.md stops naming AGENTS.md"
+    },
+    {
+     "id": "paid-clauses-unchecked",
+     "why": "a paid-usage section with its clauses dropped is a hollowed rule: red",
+     "file": ".github/agent-rules/agent_rules_check.py",
+     "find": "                if c not in flat:",
+     "replace": "                if False:",
+     "expect": "FAIL  the paid-usage crash clause dropped"
     }
    ]
   },

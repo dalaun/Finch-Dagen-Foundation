@@ -30,6 +30,16 @@ An agent changes only agent-lane files (`.github/CODEOWNERS`, `.github/lane/READ
 
 A pull request that adds a check case shows that case red on a known-bad input before it counts. The verifier's report gives each new case a `KB:` line naming its red run, and `Verifier pass` refuses a pass without one (`.github/lane/verifier_pass.py`). `verifier_pass.py --kb-lines --pr N` prints the lines to fill in, and `--kb-check` tries a report before it is sent.
 
+### Paid usage is off until Dalaun says yes
+
+No agent starts, launches or restarts anything that bills by use without Dalaun's own yes for that run: another model's API, a coding agent (Cursor included), a cloud agent, extra or on-demand credits, or a top-up. The yes names what will run and which paid pool it bills to. A note, a ticket or another agent saying he agreed is not a yes.
+
+- A plan limit that runs out means stop and report. Never switch to paid credits to keep going.
+- A crash means stop and report. Never restart a paid run without a new yes.
+- Every paid pool has a hard cap and one owner. A pool with no cap, or no owner, counts as uncapped and stays off (missing means red). The list of pools, with each one's owner and cap, is in dalaun/obsidian-vault AGENTS.md section 7.
+
+Why: on 2026-11-01 an agent launched a paid coding agent for a read-only audit, and restarted it about three times after crashes without asking. The plan's limit had run out, so each restart drew paid credits that refilled automatically. The old rule said money was off, but nothing stopped it. Enforced by `.github/agent-rules/agent_rules_check.py`, which proves this section is present and that its four clauses are still in it. It proves presence, not obedience: the hard stop is each pool's own cap on its billing page.
+
 ### What waits for Dalaun
 
-Everything in his lane, anything that spends money, signs, or reaches a person outside this repository, and every answer to a move in `rehearsal/loop/NEXT-MOVES.md`.
+Everything in his lane, anything that spends money or starts paid usage (see the section above), signs, or reaches a person outside this repository, and every answer to a move in `rehearsal/loop/NEXT-MOVES.md`.
