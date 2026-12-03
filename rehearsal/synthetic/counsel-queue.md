@@ -376,7 +376,7 @@ Each entry has a stable id (Q1, Q2, ...). Moves in [../loop/NEXT-MOVES.md](../lo
 - If counsel says otherwise: scratch runs (not committed), one placeholder tripled at a time (exactly three times), put base-case route R2 break-even with an unrelated individual trustee at 217,700 (990-PF 6,000), 239,300 (bookkeeping 1,800), 191,800 (709 2,400) and 200,400 (1041 3,600), against 170,300.
 - Status: assumed, awaiting CPA
 
-## Q33. Is 10 percent the right share of the trust's income for the Foundation, when a 2 percent share still has a break-even and 10 percent has none?
+## Q33. Is 2 percent of the trust's distribution, the founder's pick replacing a 10 percent placeholder that never broke even, a sensible Foundation share, and should the instrument fix it or leave it to the trustee?
 
 - Key: `foundation-share-pct`
 - Raised by: NEXT-MOVES.md move 18 (follow-on of Q15, Q17)

@@ -24,7 +24,7 @@ Read in this order: the [memo](MEMO.md) first, then each question below with its
 - **Q30. Is this friend independent under 672(c), and what does the trust document need so the friend stays independent?** Confidence: likely. [Q30](../research/Q30.md)
 - **Q31. Can an adult sibling of the founder, paid for services, be the independent co-trustee, or be paid by the Foundation or the operating company?** Confidence: likely. [Q31](../research/Q31.md)
 - **Q32. What do the yearly tax filings and bookkeeping for the Family Trust and the Foundation really cost?** Confidence: open. [Q32](../research/Q32.md)
-- **Q33. Is 10 percent the right share of the trust's income for the Foundation, when a 2 percent share still has a break-even and 10 percent has none?** Confidence: open. [Q33](../research/Q33.md)
+- **Q33. Is 2 percent of the trust's distribution, the founder's pick replacing a 10 percent placeholder that never broke even, a sensible Foundation share, and should the instrument fix it or leave it to the trustee?** Confidence: open. [Q33](../research/Q33.md)
 - **Q34. Can the founder be paid a one-dollar salary plus fringe benefits by the operating and management companies?** Confidence: open. Illinois or state text pending, needs Dalaun (1 claim). [Q34](../research/Q34.md)
 - **Q35. Can the Foundation meet its payout through grants to other foundations or collaboratives?** Confidence: open. [Q35](../research/Q35.md)
 - **Q36. How much will the management company really pay the founder in consulting revenue each year?** Confidence: open. [Q36](../research/Q36.md)

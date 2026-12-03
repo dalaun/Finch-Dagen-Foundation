@@ -244,7 +244,7 @@ The run takes the first step below that has no move yet and whose earlier step i
 - Status: open
 - Working assumption: the placeholders stand (990-PF 2,000, 1041 1,200, bookkeeping 600 for each entity, 709 800), not quotes; see counsel-queue.md Q32
 
-### 18. question: Is 10 percent the right share of the trust's income for the Foundation, when a 2 percent share still has a break-even and 10 percent has none?
+### 18. question: Is 2 percent of the trust's distribution, the founder's pick replacing a 10 percent placeholder that never broke even, a sensible Foundation share, and should the instrument fix it or leave it to the trustee?
 
 - Key: `foundation-share-pct`
 - Opened: 2026-11-25
