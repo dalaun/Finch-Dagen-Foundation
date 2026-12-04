@@ -458,6 +458,78 @@
    ]
   },
   {
+   "id": "grok-verify",
+   "source": [
+    ".github/lane/grok_verify.py"
+   ],
+   "run": "python3 .github/lane/grok_verify.py --selftest",
+   "mutants": [
+    {
+     "id": "mutation-running-counts",
+     "why": "no verdict is asked for while Mutation guard is still running (the vault's PR 85 lesson)",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if checks.get(MUTATION) in (None, \"\", \"queued\", \"in_progress\", \"waiting\", \"pending\", \"requested\"):",
+     "replace": "if checks.get(MUTATION) is None:"
+    },
+    {
+     "id": "owner-lane-to-api",
+     "why": "Dalaun's lane (lane-guard not green) never goes to the API",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if checks.get(\"lane-guard\") != \"success\":",
+     "replace": "if False:"
+    },
+    {
+     "id": "grok-verifies-grokbot",
+     "why": "a Grok model is never the second opinion on Grokbot's work",
+     "file": ".github/lane/grok_verify.py",
+     "find": "    if GROKBOT in wrote:\n",
+     "replace": "    if False:\n"
+    },
+    {
+     "id": "session-and-badge-not-independent",
+     "why": "work a session and a badge both wrote has no independent automatic verifier",
+     "file": ".github/lane/grok_verify.py",
+     "find": "        if wrote & vp.WRITER_BADGES:\n",
+     "replace": "        if False:\n"
+    },
+    {
+     "id": "cases-to-api",
+     "why": "new check cases need KB lines a diff read can't give, so they never go to the API",
+     "file": ".github/lane/grok_verify.py",
+     "find": "    if adds_cases:\n",
+     "replace": "    if False:\n"
+    },
+    {
+     "id": "missing-rerun-calls",
+     "why": "a rerun that failed, was skipped or left no record is red, never a call",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if rerun != \"success\":",
+     "replace": "if rerun == \"failure\":"
+    },
+    {
+     "id": "unconfirmed-pool-calls",
+     "why": "no call while AGENTS.md's xAI pool line is not confirmed",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if not pool[0]:",
+     "replace": "if False:"
+    },
+    {
+     "id": "prose-reads-as-verdict",
+     "why": "an answer that is not one JSON object is never a pass",
+     "file": ".github/lane/grok_verify.py",
+     "find": "except ValueError:\n        return None, \"the API's answer is not one JSON object\"",
+     "replace": "except ValueError:\n        return {\"verdict\": \"PASS\", \"note\": \"\", \"findings\": []}, \"\""
+    },
+    {
+     "id": "no-per-pr-cap",
+     "why": "the per-PR cap on fast verdicts holds",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if calls_so_far >= MAX_CALLS_PER_PR:",
+     "replace": "if False:"
+    }
+   ]
+  },
+  {
    "id": "verifier-pass",
    "source": [
     ".github/lane/verifier_pass.py"
