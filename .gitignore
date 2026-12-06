@@ -1,1 +1,4 @@
 __pycache__/
+# local settings files can hold keys; never commit them (privacy check)
+.env
+.env.*

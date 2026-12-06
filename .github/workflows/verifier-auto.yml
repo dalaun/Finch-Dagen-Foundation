@@ -1,0 +1,243 @@
+name: Verifier without being asked
+
+# Every ready agent-lane pull request gets its verifier started on its own once its
+# checks are green, instead of waiting for someone to start one by hand (the owner's
+# Nov 30 rule: the agent that writes a pull request never verifies it, and the hand-off
+# happens without anyone asking). See .github/lane/grok_verify.py for the routing:
+#   a Claude session wrote it  -> dispatches "Verifier run (foundation badge)"
+#   a badge wrote it           -> reruns the rehearsal at that commit (no secrets), then a
+#                                 Grok model reads the diff, the checks and the rerun log
+#                                 through xAI's API, and the verifier app posts the verdict
+#   Grokbot, Dalaun, his lane  -> nothing automatic
+#
+# Analogy: the pass light comes on by itself when a plate is ready, and a cook from
+# another kitchen tastes it.
+#
+# Fail closed: any gap (no key, an API error, a failed rerun, check cases it can't
+# prove, a cap used) posts FAIL with the reason, never silence and never a pass.
+# Everything that decides comes from main. The pull request's commits are fetched as
+# data in the jobs that hold tokens; only the rerun job runs them, with no secrets and a
+# read-only token, exactly as keystone does.
+#
+# Settings it needs (Dalaun's, nothing here creates them): in the existing "verifier"
+# environment, the secret XAI_API_KEY next to VERIFIER_APP_KEY. Without it every badge
+# pull request gets a red "XAI_API_KEY is not set". Paid usage: no call while AGENTS.md's
+# xAI pool line does not start with "Confirmed".
+#
+#   workflow_run       a check finished on a pull request: decide, once every check is done
+#   workflow_dispatch  decide again for one pull request (the per-PR cap still holds)
+
+on:
+  workflow_run:
+    workflows: ["Keystone check", "Lane guard", "Mutation guard"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: number
+      again:
+        description: Ask again even though this commit already has a Verifier pass result
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verifier-auto-${{ inputs.pr || github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  who:
+    name: Who verifies it
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      statuses: read
+      checks: read
+      actions: write        # to dispatch "Verifier run (foundation badge)" for a session's work
+    outputs:
+      action: ${{ steps.who.outputs.action }}
+      sha: ${{ steps.who.outputs.sha }}
+      pr: ${{ steps.pr.outputs.number }}
+    steps:
+      - name: Check out main (the rules), not the pull request
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8  # v5.0.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: The scripts' own cases
+        run: |
+          python3 .github/lane/verifier_pass.py --selftest
+          python3 .github/lane/grok_verify.py --selftest
+      - name: Find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          INPUT_PR: ${{ inputs.pr }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ -n "$INPUT_PR" ]; then
+            pr="$INPUT_PR"
+          else
+            pr=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+              --jq '[.[] | select(.state == "open" and .base.ref == "main")][0].number // empty')
+          fi
+          echo "number=$pr" >> "$GITHUB_OUTPUT"
+          if [ -z "$pr" ]; then echo "No open pull request into main for this commit."; fi
+      - name: Fetch the pull request's commits as data (never run here)
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q origin "pull/$PR/head"
+      - name: Badge, go, skip or red (who wrote it, checks, caps)
+        id: who
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+          AGAIN: ${{ inputs.again }}
+        run: |
+          extra=""
+          if [ "$AGAIN" = "true" ]; then extra="--again"; fi
+          python3 .github/lane/grok_verify.py --who --pr "$PR" --bundle "$RUNNER_TEMP/bundle" $extra
+      - name: A Claude session's work - start the foundation badge's verifier run
+        if: steps.who.outputs.action == 'badge'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.number }}
+        run: |
+          # One badge run per pull request: two checks finishing together must not start two.
+          since=$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)
+          open=$(gh api "repos/$REPO/actions/workflows/verifier-run.yml/runs?created=>$since&per_page=50" \
+            --jq "[.workflow_runs[] | select(.display_title == \"Verifier run for PR $PR\" and .status != \"completed\")] | length")
+          if [ "$open" != "0" ]; then
+            echo "A Verifier run for PR $PR is already queued or running; not starting another."
+            exit 0
+          fi
+          gh api -X POST "repos/$REPO/actions/workflows/verifier-run.yml/dispatches" -f ref=main -f "inputs[pr]=$PR"
+      - uses: actions/upload-artifact@v4
+        if: steps.who.outputs.action == 'go' || steps.who.outputs.action == 'red'
+        with:
+          name: bundle
+          path: ${{ runner.temp }}/bundle/
+
+  rerun:
+    name: Rerun the rehearsal at that commit (no secrets)
+    needs: who
+    if: needs.who.outputs.action == 'go'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact head commit
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8  # v5.0.0
+        with:
+          ref: ${{ needs.who.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: pip install rdflib pyshacl
+      - name: The rehearsal end to end, as keystone runs it
+        run: |
+          set -o pipefail
+          {
+            python3 rehearsal/synthetic/synthetic_year.py --check
+            python3 rehearsal/synthetic/rehearsal_run.py --selftest
+            python3 rehearsal/synthetic/synthetic_year.py --out /tmp/ledgers
+            python3 rehearsal/synthetic/rehearsal_run.py --ledgers /tmp/ledgers
+            python3 tests/rehearsal/pinned_checks.py
+            python3 tests/rehearsal/check_ledger.py
+          } 2>&1 | tee "$RUNNER_TEMP/rerun.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rerun
+          path: ${{ runner.temp }}/rerun.txt
+
+  ask:
+    name: A Grok model judges, the verifier app posts
+    needs: [who, rerun]
+    if: always() && !cancelled() && (needs.who.outputs.action == 'go' || needs.who.outputs.action == 'red')
+    runs-on: ubuntu-latest
+    environment: verifier
+    permissions:
+      contents: read
+    steps:
+      - name: The verifier app is set up in the verifier environment
+        env:
+          APP_ID: ${{ vars.VERIFIER_APP_ID }}
+        run: |
+          if [ -z "$APP_ID" ]; then
+            echo "::error::VERIFIER_APP_ID is not set in the verifier environment; nothing was posted."
+            exit 1
+          fi
+      - name: Check out main (the rules), not the pull request
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8  # v5.0.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle
+          path: ${{ runner.temp }}/bundle
+      - uses: actions/download-artifact@v4
+        if: needs.rerun.result != 'skipped'
+        continue-on-error: true
+        with:
+          name: rerun
+          path: ${{ runner.temp }}/rerun
+      - name: Ask the Grok model (the only step that sees the xAI key)
+        env:
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          RERUN: ${{ needs.rerun.result }}      # GitHub's record of the rerun, not a file the pull request could write
+        run: >-
+          python3 .github/lane/grok_verify.py --ask --bundle "$RUNNER_TEMP/bundle" --out "$RUNNER_TEMP/out"
+          --rerun-log "$RUNNER_TEMP/rerun/rerun.txt"
+      - name: A run that broke before a verdict is red, never silence
+        if: always() && !cancelled()
+        env:
+          SHA: ${{ needs.who.outputs.sha }}
+        run: |
+          if [ ! -s "$RUNNER_TEMP/out/verdict.txt" ]; then
+            mkdir -p "$RUNNER_TEMP/out"
+            echo FAIL > "$RUNNER_TEMP/out/verdict.txt"
+            echo "fast verifier unusable: its run broke before a verdict" > "$RUNNER_TEMP/out/note.txt"
+            printf 'Fast verifier (xai-api:grok) on commit %s.\n\nIts run broke before a verdict, so this is red.\n' "$SHA" > "$RUNNER_TEMP/out/report.md"
+          fi
+      - name: Verifier app token
+        id: app
+        if: always() && !cancelled()
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510  # v3.3.0
+        with:
+          app-id: ${{ vars.VERIFIER_APP_ID }}
+          private-key: ${{ secrets.VERIFIER_APP_KEY }}
+      - name: Post the verdict on that exact commit (verifier_pass.py refuses any gap)
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ needs.who.outputs.pr }}
+          SHA: ${{ needs.who.outputs.sha }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          python3 .github/lane/verifier_pass.py --post --pr "$PR" --sha "$SHA" \
+            --as "${SLUG}[bot]" --verdict "$(tr -d '[:space:]' < "$RUNNER_TEMP/out/verdict.txt")" \
+            --note "$(head -n1 "$RUNNER_TEMP/out/note.txt")" \
+            --report "$RUNNER_TEMP/out/report.md" --asked-by "xai-api:grok"
