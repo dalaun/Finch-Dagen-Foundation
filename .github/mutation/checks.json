@@ -194,6 +194,7 @@
     "validate_fail_closed.py"
    ],
    "run": "python3 validate_fail_closed.py",
+   "timeout": 1500,
    "mutants": [
     {
      "id": "FC0-off-for-missing-facts",
