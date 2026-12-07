@@ -1,0 +1,122 @@
+name: Team score
+
+# A pull request may not lower a team score, even when its own checks pass.
+# Measures the lawyer-packet score, the rehearsal scorecard, the known-bad cases and
+# the self-test cases on main and on main with this pull request merged in, and goes
+# red on any drop. See .github/team-score/README.md.
+#
+# An intended drop: the owner adds the label team-score-drop-ok and a line
+# "Team score drop: <reason>" to the PR body. The label counts only when it was put on
+# after the latest push (GitHub's own push time), so the OK covers only the commit the
+# owner looked at, even if a cancelled run never took the label off.
+# Missing means red: a failed label check means no OK, never a skipped gate.
+# Not a required check: whether to require it is the owner's setting.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
+
+concurrency:
+  group: team-score-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LABEL: team-score-drop-ok
+
+jobs:
+  owner-ok:
+    # Runs no code from the pull request: main's copy of the gate decides whether the label counts.
+    # Its only write: taking the label off after a new push.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      actions: read
+    outputs:
+      ok: ${{ steps.ok.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - id: ok
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          OWNER: ${{ github.repository_owner }}
+          ACTION: ${{ github.event.action }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'team-score-drop-ok') }}
+        run: |
+          set -euo pipefail
+          ok=false
+          if [ "$HAS_LABEL" = "true" ]; then
+            if [ "$ACTION" = "synchronize" ]; then
+              gh api -X DELETE "repos/$REPO/issues/$PR/labels/$LABEL" >/dev/null
+              echo "New push: took off $LABEL. The owner's OK covered the earlier commit only."
+            else
+              events=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
+                --jq '.[] | [.event, (.label.name // "-"), (.actor.login // "-"), .created_at] | @tsv')
+              last=$(printf '%s\n' "$events" | awk -F'\t' -v L="$LABEL" '$1 == "labeled" && $2 == L {print $3 " " $4}' | tail -1)
+              # A force-push or restore can make an older commit head again; that counts as a push too.
+              moved=$(printf '%s\n' "$events" | awk -F'\t' '$1 == "head_ref_force_pushed" || $1 == "head_ref_restored" {t = $4} END {print t}')
+              # The latest push's time is GitHub's own: when the first workflow run for that commit was created.
+              # Only this pull request's own runs for the commit, every page: a commit pushed to another
+              # branch first has older runs there, which would date the push too early.
+              pushed=$(gh api --paginate "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" \
+                --jq ".workflow_runs[] | select(any(.pull_requests[]?; .number == $PR)) | .created_at" | sort | sed -n 1p)
+              out=$(python3 .github/team-score/team_score.py --label-ok --owner "$OWNER" \
+                --labeler "${last%% *}" --labeled-at "${last#* }" --pushed-at "$pushed" --moved-at "$moved")
+              echo "$out"
+              ok=$(printf '%s\n' "$out" | sed -n 's/^ok=//p')
+            fi
+          fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+  gate:
+    needs: owner-ok
+    # Runs even when the label check failed: a skipped gate would count as passing.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install rdflib pyshacl pyyaml
+      - name: Main as it stands (the merge commit's first parent), which is also the grader
+        run: git worktree add -q --detach "$RUNNER_TEMP/main" HEAD^1
+      - name: The gate's own known-bad cases
+        run: python3 .github/team-score/team_score.py --selftest
+      - name: No team score goes down
+        env:
+          # The owner's OK counts only when the label check itself succeeded.
+          OWNER_OK: ${{ needs.owner-ok.result == 'success' && needs.owner-ok.outputs.ok == 'true' }}
+        run: |
+          args=(--before "$RUNNER_TEMP/main" --after "$GITHUB_WORKSPACE")
+          if [ "$OWNER_OK" = "true" ]; then
+            jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/body.txt"
+            args+=(--override-body "$RUNNER_TEMP/body.txt")
+          fi
+          # Main's copy of the gate, so a pull request cannot loosen the gate it is graded by.
+          python3 "$RUNNER_TEMP/main/.github/team-score/team_score.py" "${args[@]}"
+      - name: No question number clashes with another open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gate="$RUNNER_TEMP/main/.github/team-score/team_score.py"
+          # Until this check is on main, the pull request's copy runs it.
+          grep -q -- '--siblings' "$gate" || gate=.github/team-score/team_score.py
+          python3 "$gate" --siblings --before "$RUNNER_TEMP/main" --after "$GITHUB_WORKSPACE" \
+            --pr "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}"

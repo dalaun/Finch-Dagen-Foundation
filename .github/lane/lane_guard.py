@@ -321,11 +321,15 @@ def selftest() -> int:
     ok(lane([rr], cv={rr: (base, dropped)}) == "owner", "a check removed: Dalaun's lane")
     ok(lane([rr]) == "owner", "engine file unreadable: Dalaun's lane (fail closed)")
     ok(lane([{"filename": rr, "status": "removed"}]) == "owner", "engine file deleted: Dalaun's lane")
+    ok(lane([{"filename": "rehearsal/synthetic/engine_renamed.py", "previous_filename": rr, "status": "renamed"}]) == "owner",
+       "engine file renamed inside the agent folder: Dalaun's lane, like a delete")
     real = (ROOT / rr).read_text()
     ok(len(block_lines(real, "selftest")) > 20, "the real selftest() is found")
     ok(len(block_lines((ROOT / "rehearsal/synthetic/synthetic_year.py").read_text(), "main")) > 5,
        "the real synthetic_year main() is found")
     ok(lane(["rehearsal/synthetic/structure-cases-facts.json"]) == "owner", "answer-key facts: Dalaun's lane")
+    ok(lane(["rehearsal/synthetic/scorecard.py"]) == "owner",
+       "the rehearsal scorecard's grader: Dalaun's lane (a loosened grader would score everyone after it)")
     ok(lane(["rehearsal/loop/GOAL.md"]) == "owner", "goal file: Dalaun's lane")
     ok(lane(["rehearsal/loop/BACKLOG.md", ".github/workflows/keystone-check.yml"]) == "owner",
        "one workflow file among agent files: Dalaun's lane")

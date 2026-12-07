@@ -1,0 +1,1201 @@
+{
+ "about": "Known-bad cases for every check in this repo. See README.md. Each mutant must turn its check red.",
+ "workflows": ".github/workflows",
+ "discover": [
+  {
+   "glob": [
+    "*.py",
+    "*.sh",
+    "*.mjs"
+   ],
+   "not": [
+    ".github/mutation/*"
+   ]
+  }
+ ],
+ "exempt": [
+  {
+   "path": "extract_authority.py",
+   "why": "generator: writes the compliance layer; validate_separated checks its output"
+  },
+  {
+   "path": "extract_semantic.py",
+   "why": "generator: writes the vocabulary layer; validate_separated checks its output"
+  },
+  {
+   "path": "fast_sparql.py",
+   "why": "helper imported by the checks; no verdict of its own"
+  },
+  {
+   "path": "sync-wiki.sh",
+   "why": "publisher: copies pages to the wiki; no verdict"
+  },
+  {
+   "path": "formal/keystone/chart/view.mjs",
+   "why": "viewer for the keystone chart; no verdict"
+  },
+  {
+   "path": "validate_ontology.py",
+   "why": "prints syntax and counts for one file; its parse is also done by owl-lint and separated"
+  }
+ ],
+ "checks": [
+  {
+   "id": "owl-lint",
+   "source": [
+    "validate_owl_lint.py"
+   ],
+   "run": "python3 validate_owl_lint.py",
+   "mutants": [
+    {
+     "id": "L1-hasValue-class",
+     "why": "a restriction whose hasValue points at a class must be flagged (L1)",
+     "file": "zz-mutant.ttl",
+     "write": "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix ex: <urn:mutant#> .\nex:C a owl:Class .\nex:R a owl:Restriction ; owl:onProperty ex:p ; owl:hasValue ex:C .\n",
+     "expect": "L1"
+    },
+    {
+     "id": "L2-on-rdf-type",
+     "why": "a restriction on rdf:type must be flagged (L2)",
+     "file": "zz-mutant.ttl",
+     "write": "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix ex: <urn:mutant#> .\nex:C a owl:Class .\nex:R a owl:Restriction ; owl:onProperty rdf:type ; owl:someValuesFrom ex:C .\n",
+     "expect": "L2"
+    },
+    {
+     "id": "L3-two-properties",
+     "why": "one restriction with two onProperty values must be flagged (L3)",
+     "file": "zz-mutant.ttl",
+     "write": "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix ex: <urn:mutant#> .\nex:R a owl:Restriction ; owl:onProperty ex:p , ex:q ; owl:someValuesFrom ex:C .\n",
+     "expect": "L3"
+    }
+   ]
+  },
+  {
+   "id": "owl-lint-decision",
+   "source": [],
+   "run": "python3 validate_owl_lint.py decision/*.ttl tests/decision/*.ttl tests/decision/giftlaw-stories/*.ttl",
+   "mutants": [
+    {
+     "id": "L3-in-decision-model",
+     "why": "a malformed restriction added to a decision file must be flagged",
+     "file": "decision/spend-decision-model.ttl",
+     "append": "\n[] a <http://www.w3.org/2002/07/owl#Restriction> ; <http://www.w3.org/2002/07/owl#onProperty> <urn:mutant#p> , <urn:mutant#q> .\n",
+     "expect": "L3"
+    }
+   ]
+  },
+  {
+   "id": "keystone-shapes",
+   "source": [
+    "validate_keystone.py",
+    "trust-domain-keystone-shapes.ttl"
+   ],
+   "run": "python3 validate_keystone.py",
+   "mutants": [
+    {
+     "id": "pay-over-market-x100",
+     "why": "pay 100 times the market benchmark must still fail the reasonable-pay check (4941(d)(2)(E))",
+     "file": "trust-domain-keystone-shapes.ttl",
+     "find": "FILTER ( ?value > ?limit )",
+     "replace": "FILTER ( ?value > ?limit * 100 )",
+     "expect": "expected"
+    }
+   ]
+  },
+  {
+   "id": "decide-spend-A",
+   "source": [
+    "decide_spend.py",
+    "decision/spend-decision-shapes.ttl"
+   ],
+   "run": "python3 decide_spend.py",
+   "mutants": [
+    {
+     "id": "limit-plus-1000",
+     "why": "a holding over the 4943 line must still be flagged when the line is moved up 1000 points (a multiplier tightens a negative limit, so add)",
+     "file": "decision/spend-decision-shapes.ttl",
+     "find": "FILTER ( ?value > 0 && ?value > ?limit )",
+     "replace": "FILTER ( ?value > 0 && ?value > ?limit + 1000 )",
+     "expect": "mismatch"
+    }
+   ]
+  },
+  {
+   "id": "decide-spend-B",
+   "source": [],
+   "run": "python3 decide_spend.py --branch B",
+   "mutants": [
+    {
+     "id": "limit-plus-1000",
+     "why": "the same loosened limit must fail the branch B answer key too",
+     "file": "decision/spend-decision-shapes.ttl",
+     "find": "FILTER ( ?value > 0 && ?value > ?limit )",
+     "replace": "FILTER ( ?value > 0 && ?value > ?limit + 1000 )",
+     "expect": "mismatch"
+    }
+   ]
+  },
+  {
+   "id": "grade-stories",
+   "source": [
+    "grade_stories.py"
+   ],
+   "run": "python3 grade_stories.py",
+   "mutants": [
+    {
+     "id": "story-without-gift",
+     "why": "a story graded by the model with no gift is a malformed record",
+     "file": "tests/decision/giftlaw-stories/ch4.ttl",
+     "find": "    dm:storyGift :S4_19_gift ;\n",
+     "replace": "",
+     "expect": "MALFORMED"
+    }
+   ]
+  },
+  {
+   "id": "figures",
+   "source": [
+    "validate_figures.py"
+   ],
+   "run": "python3 validate_figures.py",
+   "mutants": [
+    {
+     "id": "shape-drifts-from-figure",
+     "why": "a shape that compares against 60 when the registry says 50 must fail FIG3",
+     "file": "decision/planned-giving-shapes.ttl",
+     "find": "?u > 50",
+     "replace": "?u > 60",
+     "expect": "FIG3"
+    }
+   ]
+  },
+  {
+   "id": "figures-selftest",
+   "source": [],
+   "run": "python3 validate_figures.py --selftest",
+   "mutants": [
+    {
+     "id": "FIG1-removed",
+     "why": "the figures selftest must notice when the undated-figure rule (FIG1) is removed",
+     "file": "validate_figures.py",
+     "find": "problems.append(f\"FIG1 {name}: no as-of date\")",
+     "replace": "None",
+     "expect": "Self-test FAILED"
+    }
+   ]
+  },
+  {
+   "id": "fail-closed",
+   "source": [
+    "validate_fail_closed.py"
+   ],
+   "run": "python3 validate_fail_closed.py",
+   "mutants": [
+    {
+     "id": "FC0-off-for-missing-facts",
+     "why": "with missing facts no longer making a case Insufficient, a case must be caught going Allow",
+     "file": "decide_spend.py",
+     "find": "    missing = missing_inputs(data) if fail_closed else {}",
+     "replace": "    missing = {}",
+     "expect": "FC-"
+    }
+   ]
+  },
+  {
+   "id": "fail-closed-selftest",
+   "source": [],
+   "run": "python3 validate_fail_closed.py --selftest",
+   "mutants": [
+    {
+     "id": "selftest-catches-nothing",
+     "why": "the selftest must go red when the check stops reporting a case that fails open on its own missing fact",
+     "file": "validate_fail_closed.py",
+     "find": "problems.append(f\"FC-A {ds.short(case)}: {ds.label(was)}, but Allow {what}\")",
+     "replace": "None"
+    }
+   ]
+  },
+  {
+   "id": "synthetic-year",
+   "source": [
+    "rehearsal/synthetic/synthetic_year.py"
+   ],
+   "run": "python3 rehearsal/synthetic/synthetic_year.py --check",
+   "mutants": [
+    {
+     "id": "unseeded",
+     "why": "an unseeded year is not reproducible and must fail --check",
+     "file": "rehearsal/synthetic/synthetic_year.py",
+     "find": "rng = random.Random(sc[\"seed\"])",
+     "replace": "rng = random.Random()",
+     "expect": "reproducible=False"
+    }
+   ]
+  },
+  {
+   "id": "rehearsal-selftest",
+   "source": [
+    "rehearsal/synthetic/rehearsal_run.py"
+   ],
+   "run": "python3 rehearsal/synthetic/rehearsal_run.py --selftest",
+   "mutants": [
+    {
+     "id": "S6-allows-one",
+     "why": "structure check S6 must still fail at one instance, not only above one",
+     "file": "rehearsal/synthetic/rehearsal_run.py",
+     "find": "(\"fail\" if n > 0 else \"pass\")",
+     "replace": "(\"fail\" if n > 1 else \"pass\")"
+    },
+    {
+     "id": "grantor-673-loosened",
+     "why": "a loosened grantor rule must turn this run red, since CI reaches the grantor cases through it",
+     "file": "rehearsal/synthetic/grantor_check.py",
+     "find": "\"fail\" if rev > 0.05 else \"pass\"",
+     "replace": "\"fail\" if rev > 0.06 else \"pass\""
+    }
+   ]
+  },
+  {
+   "id": "grantor",
+   "source": [
+    "rehearsal/synthetic/grantor_check.py"
+   ],
+   "run": "python3 rehearsal/synthetic/grantor_check.py --selftest",
+   "wired_via": "rehearsal-selftest",
+   "wired_proof": "grantor trust check: its own cases",
+   "mutants": [
+    {
+     "id": "673a-five-to-six",
+     "why": "a reversion worth 5.1% is over 673(a)'s 5% and makes the founder the owner",
+     "file": "rehearsal/synthetic/grantor_check.py",
+     "find": "\"fail\" if rev > 0.05 else \"pass\"",
+     "replace": "\"fail\" if rev > 0.06 else \"pass\""
+    },
+    {
+     "id": "674b6-principal",
+     "why": "674(b)(6) covers withholding income only; the same power over principal is a grantor power",
+     "file": "rehearsal/synthetic/grantor_check.py",
+     "find": "if p[\"kind\"] == \"withhold_temporarily\" and p[\"over\"] == \"income\":",
+     "replace": "if p[\"kind\"] == \"withhold_temporarily\":"
+    },
+    {
+     "id": "674b7-principal",
+     "why": "674(b)(7) covers withholding income only; the same power over principal is a grantor power",
+     "file": "rehearsal/synthetic/grantor_check.py",
+     "find": "if p[\"kind\"] == \"withhold_during_disability_or_under_21\" and p[\"over\"] == \"income\":",
+     "replace": "if p[\"kind\"] == \"withhold_during_disability_or_under_21\":"
+    },
+    {
+     "id": "674c-related-majority",
+     "why": "674(c) needs no more than half the holders related or subordinate",
+     "file": "rehearsal/synthetic/grantor_check.py",
+     "find": "if related * 2 <= len(p[\"holders\"]):",
+     "replace": "if related <= len(p[\"holders\"]):"
+    },
+    {
+     "id": "674a-any-adverse",
+     "why": "674(a) is avoided only when every holder is adverse (or an adverse party must consent), not when any one is",
+     "file": "rehearsal/synthetic/grantor_check.py",
+     "find": "holders <= ADVERSE:",
+     "replace": "holders & ADVERSE:"
+    },
+    {
+     "id": "674d-removed",
+     "why": "674(d) lets a related majority hold an income power under a definite external standard",
+     "file": "rehearsal/synthetic/grantor_check.py",
+     "find": "    if p[\"over\"] == \"income\" and p[\"standard\"] == \"reasonably_definite_external\":\n        return r(\"674(d)\"",
+     "replace": "    if False:\n        return r(\"674(d)\""
+    }
+   ]
+  },
+  {
+   "id": "scorecard",
+   "source": [
+    "rehearsal/synthetic/scorecard.py"
+   ],
+   "run": "python3 rehearsal/synthetic/scorecard.py --selftest",
+   "wired_via": "rehearsal-selftest",
+   "wired_proof": "goal scorecard: a passing and a failing fixture",
+   "mutants": [
+    {
+     "id": "founder-trustee-any-status",
+     "why": "a version with the founder as trustee counts only when it is non-grantor",
+     "file": "rehearsal/synthetic/scorecard.py",
+     "find": "and res[\"status\"] == \"non-grantor\" and ft.get(\"grantor\") is False:",
+     "replace": "and ft.get(\"grantor\") is False:"
+    },
+    {
+     "id": "program-output-any-source",
+     "why": "program output counts for SC3 only when it comes from the asset's income",
+     "file": "rehearsal/synthetic/scorecard.py",
+     "find": "v.get(\"program_source\") == \"asset_income\":",
+     "replace": "v.get(\"program_source\") is not None:"
+    }
+   ]
+  },
+  {
+   "id": "pinned",
+   "source": [
+    "tests/rehearsal/pinned_checks.py"
+   ],
+   "run": "python3 tests/rehearsal/pinned_checks.py",
+   "mutants": [
+    {
+     "id": "bracket-rate-9pct",
+     "why": "a 2026 single bracket typed as 9% instead of Rev. Proc. 2025-32's 10% must fail the floor",
+     "file": "rehearsal/synthetic/benchmarks-tax.json",
+     "find": "\"single_brackets\": [\n      [\n        0,\n        0.1\n      ],",
+     "replace": "\"single_brackets\": [\n      [\n        0,\n        0.09\n      ],",
+     "expect": "FAIL"
+    },
+    {
+     "id": "legacy-weight-moved",
+     "why": "the legacy weight w is his setting; any value but 0 must fail",
+     "file": "rehearsal/synthetic/stack.json",
+     "find": "\"legacy_weight_w\": 0.0,",
+     "replace": "\"legacy_weight_w\": 0.1,",
+     "expect": "legacy weight"
+    }
+   ]
+  },
+  {
+   "id": "packet-scorecard",
+   "source": [
+    "tests/rehearsal/packet_scorecard.py"
+   ],
+   "run": "python3 tests/rehearsal/packet_scorecard.py --selftest",
+   "wired_via": "pinned",
+   "wired_proof": "packet scorecard's own cases pass",
+   "mutants": [
+    {
+     "id": "packet-A-no-flag",
+     "why": "a packet A question must carry its coverage flag line",
+     "file": "tests/rehearsal/packet_scorecard.py",
+     "find": "if r[\"packet\"] == \"A\" and words(r[\"flag\"]) < 1:",
+     "replace": "if r[\"packet\"] == \"A\" and words(r[\"flag\"]) < 0:"
+    }
+   ]
+  },
+  {
+   "id": "check-ledger",
+   "source": [
+    "tests/rehearsal/check_ledger.py"
+   ],
+   "run": "python3 tests/rehearsal/check_ledger.py",
+   "mutants": [
+    {
+     "id": "score-typed-by-hand",
+     "why": "a ledger score typed by hand, not computed by the engine, must fail",
+     "file": "rehearsal/loop/score-ledger.csv",
+     "find": "provisional (amber checks),8,-9915,-10953,10953,none,none,none",
+     "replace": "provisional (amber checks),8,-9915,-10000,10953,none,none,none",
+     "count": 2,
+     "expect": "rows differ"
+    }
+   ]
+  },
+  {
+   "id": "lane-guard",
+   "source": [
+    ".github/lane/lane_guard.py"
+   ],
+   "run": "python3 .github/lane/lane_guard.py --selftest",
+   "mutants": [
+    {
+     "id": "scorecard-grader-in-agent-lane",
+     "why": "the rehearsal scorecard's grader stays in Dalaun's lane",
+     "edits": [
+      {
+       "file": ".github/CODEOWNERS",
+       "find": "/rehearsal/synthetic/scorecard.py                   @dalaun\n",
+       "replace": ""
+      },
+      {
+       "file": ".github/lane/approvals",
+       "find": "owner        /rehearsal/synthetic/scorecard.py                  -\n",
+       "replace": ""
+      }
+     ]
+    },
+    {
+     "id": "owner-files-pass",
+     "why": "a pull request touching Dalaun's files must go to his lane",
+     "file": ".github/lane/lane_guard.py",
+     "find": "if lane_of(name, rules) == \"owner\":",
+     "replace": "if lane_of(name, rules) == \"nobody\":"
+    },
+    {
+     "id": "history-rewrite-passes",
+     "why": "rewriting earlier lines of an append-only file must be refused",
+     "file": ".github/lane/lane_guard.py",
+     "find": "if rule == \"append-only\" and not head.startswith(base):",
+     "replace": "if rule == \"append-only\" and False:"
+    },
+    {
+     "id": "rename-passes",
+     "why": "renaming a guarded file must be refused like deleting it",
+     "file": ".github/lane/lane_guard.py",
+     "find": "if f.get(\"status\") in (\"removed\", \"renamed\"):",
+     "replace": "if f.get(\"status\") in (\"removed\",):"
+    }
+   ]
+  },
+  {
+   "id": "lane-audit-fresh",
+   "source": [
+    ".github/lane/verifier_pass.py"
+   ],
+   "run": "python3 .github/lane/verifier_pass.py --selftest",
+   "wired": "python3 .github/lane/verifier_pass.py --audit-fresh",
+   "mutants": [
+    {
+     "id": "stale-audit-ok",
+     "why": "a lane audit that last succeeded 37 hours ago means the audit stopped: red (Grokbot H6)",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if age > hours:\n",
+     "replace": "    if age > hours * 100:\n"
+    }
+   ]
+  },
+  {
+   "id": "grok-verify",
+   "source": [
+    ".github/lane/grok_verify.py"
+   ],
+   "run": "python3 .github/lane/grok_verify.py --selftest",
+   "mutants": [
+    {
+     "id": "mutation-running-counts",
+     "why": "no verdict is asked for while Mutation guard is still running (the vault's PR 85 lesson)",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if checks.get(MUTATION) in (None, \"\", \"queued\", \"in_progress\", \"waiting\", \"pending\", \"requested\"):",
+     "replace": "if checks.get(MUTATION) is None:"
+    },
+    {
+     "id": "owner-lane-to-api",
+     "why": "Dalaun's lane (lane-guard not green) never goes to the API",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if checks.get(\"lane-guard\") != \"success\":",
+     "replace": "if False:"
+    },
+    {
+     "id": "grok-verifies-grokbot",
+     "why": "a Grok model is never the second opinion on Grokbot's work",
+     "file": ".github/lane/grok_verify.py",
+     "find": "    if GROKBOT in wrote:\n",
+     "replace": "    if False:\n"
+    },
+    {
+     "id": "session-and-badge-not-independent",
+     "why": "work a session and a badge both wrote has no independent automatic verifier",
+     "file": ".github/lane/grok_verify.py",
+     "find": "        if wrote & vp.WRITER_BADGES:\n",
+     "replace": "        if False:\n"
+    },
+    {
+     "id": "cases-to-api",
+     "why": "new check cases need KB lines a diff read can't give, so they never go to the API",
+     "file": ".github/lane/grok_verify.py",
+     "find": "    if adds_cases:\n",
+     "replace": "    if False:\n"
+    },
+    {
+     "id": "missing-rerun-calls",
+     "why": "a rerun that failed, was skipped or left no record is red, never a call",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if rerun != \"success\":",
+     "replace": "if rerun == \"failure\":"
+    },
+    {
+     "id": "unconfirmed-pool-calls",
+     "why": "no call while AGENTS.md's xAI pool line is not confirmed",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if not pool[0]:",
+     "replace": "if False:"
+    },
+    {
+     "id": "prose-reads-as-verdict",
+     "why": "an answer that is not one JSON object is never a pass",
+     "file": ".github/lane/grok_verify.py",
+     "find": "except ValueError:\n        return None, \"the API's answer is not one JSON object\"",
+     "replace": "except ValueError:\n        return {\"verdict\": \"PASS\", \"note\": \"\", \"findings\": []}, \"\""
+    },
+    {
+     "id": "no-per-pr-cap",
+     "why": "the per-PR cap on fast verdicts holds",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if calls_so_far >= MAX_CALLS_PER_PR:",
+     "replace": "if False:"
+    }
+   ]
+  },
+  {
+   "id": "verifier-pass",
+   "source": [
+    ".github/lane/verifier_pass.py"
+   ],
+   "run": "python3 .github/lane/verifier_pass.py --selftest",
+   "mutants": [
+    {
+     "id": "window-from-failed-audit",
+     "why": "the audit window starts at the last successful audit, never a failed one",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if r.get(\"conclusion\") == \"success\"",
+     "replace": "if r"
+    },
+    {
+     "id": "one-page-only",
+     "why": "every page of merges in the window is read",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if len(pulls) < 100 or pulls[-1][\"updated_at\"] < since:",
+     "replace": "if True:"
+    },
+    {
+     "id": "failed-status-counts",
+     "why": "a verifier status that failed must not count as a pass",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if s.get(\"state\") != \"success\":",
+     "replace": "if s.get(\"state\") not in (\"success\", \"failure\"):"
+    },
+    {
+     "id": "self-verify",
+     "why": "the author of a pull request cannot verify it",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if login in wrote:",
+     "replace": "if login in wrote and False:"
+    },
+    {
+     "id": "any-commit",
+     "why": "a pass must name the commit it read",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if desc.split(\" \")[1:2] != [head_sha[:12]]:",
+     "replace": "if False:"
+    },
+    {
+     "id": "look-alike-app",
+     "why": "only Anthropic's Claude app (by id) marks a Claude session; an app that shares the name does not",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if app.get(\"id\") == CLAUDE_APP_ID:",
+     "replace": "if app.get(\"slug\") == \"claude\":"
+    },
+    {
+     "id": "missing-stamp-is-dalaun",
+     "why": "a record with no app-stamp field can't be shown to be Dalaun",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if \"performed_via_github_app\" not in obj:\n        return \"\"",
+     "replace": "    if \"performed_via_github_app\" not in obj:\n        return OWNER"
+    },
+    {
+     "id": "claim-without-stamp",
+     "why": "a pull request that only claims agent work (label, trailer, text) is not a Claude session's",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if who != SESSION:\n",
+     "replace": "    if who not in (SESSION, OWNER):\n"
+    },
+    {
+     "id": "session-presses-merge",
+     "why": "a Claude session pressing merge as dalaun is never his call",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    if who == OWNER:\n        return True, f\"PR #{number}: Dalaun merged it, his call\"",
+     "replace": "    if who in (OWNER, SESSION):\n        return True, f\"PR #{number}: Dalaun merged it, his call\""
+    },
+    {
+     "id": "no-merge-record",
+     "why": "no merge event on record means no one can say Dalaun pressed merge",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    return acted_as(merged[-1]) if merged else \"\"",
+     "replace": "    return acted_as(merged[-1]) if merged else OWNER"
+    },
+    {
+     "id": "kb-red-not-required",
+     "why": "a KB line must say RED: a case never seen red does not count as proven",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "kb = [ln for ln in kb if ln.startswith(\"KB:\") and re.search(r\"\\bRED\\b\", ln) and NOT_RUN not in ln]",
+     "replace": "kb = [ln for ln in kb if ln.startswith(\"KB:\") and NOT_RUN not in ln]",
+     "expect": "FAIL  known-bad: a KB line that never says RED"
+    },
+    {
+     "id": "kb-unpatched-file-passes",
+     "why": "a .py file GitHub sent no patch for cannot be read, so it is refused (missing means red)",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "            if f.get(\"additions\", 0):\n                out.append((name, 0, None))\n",
+     "replace": "",
+     "expect": "FAIL  known-bad: a .py file GitHub sent no patch for"
+    },
+    {
+     "id": "kb-multiline-call-cut",
+     "why": "a case whose message is on the next line is still found and named",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "            for nxt in added[i + 1:i + 4]:",
+     "replace": "            for nxt in added[i + 1:i + 1]:",
+     "expect": "FAIL  known-bad: added ok/expect cases found"
+    },
+    {
+     "id": "kb-unfilled-counts",
+     "why": "a KB line --kb-lines printed and nobody filled in is not a red run",
+     "file": ".github/lane/verifier_pass.py",
+     "find": " and NOT_RUN not in ln]",
+     "replace": "]",
+     "expect": "FAIL  kb-lines: RED typed in front of the unfilled words"
+    },
+    {
+     "id": "kb-check-always-ok",
+     "why": "the dry run must refuse a report the real post would refuse",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "    missing = unproven(cases, report)\n    if not missing:",
+     "replace": "    missing = []\n    if not missing:",
+     "expect": "FAIL  kb-lines: a report with the printed lines pasted but not filled in"
+    },
+    {
+     "id": "carried-without-carrier-pass",
+     "why": "a pull request carried in by another's merge counts only if that merge passed",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "        if ok:\n            return True, (f\"PR #{number}: no merge of its own;",
+     "replace": "        if True:\n            return True, (f\"PR #{number}: no merge of its own;"
+    },
+    {
+     "id": "carried-head-unchecked",
+     "why": "a carried claim counts only when the pull request's head is inside that merge",
+     "file": ".github/lane/verifier_pass.py",
+     "find": "if carrier == number or not head_in(sha):",
+     "replace": "if carrier == number:"
+    }
+   ]
+  },
+  {
+   "id": "transition-twin",
+   "source": [
+    "rehearsal/transition_twin.py"
+   ],
+   "run": "python3 rehearsal/transition_twin.py --selftest",
+   "mutants": [
+    {
+     "id": "standby-month-early",
+     "why": "a seller note on full standby must not be paid in its last standby month",
+     "file": "rehearsal/transition_twin.py",
+     "find": "if self.age <= self.standby:",
+     "replace": "if self.age < self.standby:"
+    }
+   ]
+  },
+  {
+   "id": "separated",
+   "source": [
+    "validate_separated.py"
+   ],
+   "run": "python3 validate_separated.py",
+   "mutants": [
+    {
+     "id": "axiom-moved-to-vocabulary",
+     "why": "an authority axiom moved from the compliance layer into the vocabulary layer must fail (same content, wrong layer)",
+     "edits": [
+      {
+       "file": "trust-domain-compliance.ttl",
+       "find": "ep:NonGrantorTrustStatus owl:disjointWith ep:GrantorTrustStatus .\n",
+       "replace": ""
+      },
+      {
+       "file": "trust-domain-vocabulary.ttl",
+       "append": "\nep:NonGrantorTrustStatus owl:disjointWith ep:GrantorTrustStatus .\n"
+      }
+     ],
+     "expect": "Authority axioms found in vocabulary"
+    }
+   ]
+  },
+  {
+   "id": "privacy",
+   "source": [
+    ".github/privacy/privacy_check.py"
+   ],
+   "run": "python3 .github/privacy/privacy_check.py --selftest",
+   "mutants": [
+    {
+     "id": "per-commit-off",
+     "why": "a term added in one commit and removed in the next was still published: red",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "        rows += list(commit_lines(base, head or \"HEAD\", cwd))",
+     "replace": "        pass",
+     "expect": "FAIL  a term added in one commit"
+    },
+    {
+     "id": "terms-optional",
+     "why": "with no private-term list nothing private was checked: red (missing means red)",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "    if require_terms and not terms:",
+     "replace": "    if False:",
+     "expect": "FAIL  list missing in CI mode"
+    },
+    {
+     "id": "terms-never-match",
+     "why": "a private term in an added line: red",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "    out = [f\"private-term #{i}\" for i, rx in enumerate(terms, 1) if rx.search(line)]",
+     "replace": "    out = []",
+     "expect": "FAIL  a private term, any case"
+    },
+    {
+     "id": "allow-silences-terms",
+     "why": "the allow marker covers example secret shapes, never a private term",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "    if ALLOW in line:\n        return out\n",
+     "replace": "    if ALLOW in line:\n        return []\n",
+     "expect": "FAIL  the allow marker never silences a private term"
+    },
+    {
+     "id": "email-off",
+     "why": "a personal email in an added line: red",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "    out += [\"contact (email)\" for m in EMAIL.finditer(line) if not SAFE_EMAIL.search(m.group(0))]\n",
+     "replace": "",
+     "expect": "FAIL  a personal email"
+    },
+    {
+     "id": "file-names-off",
+     "why": "a private term in a new file's name: red",
+     "file": ".github/privacy/privacy_check.py",
+     "find": "                problems.append((f, 0, h + \" in the file's name\"))",
+     "replace": "                pass",
+     "expect": "FAIL  a private term in a new file's name"
+    }
+   ]
+  },
+  {
+   "id": "agent-rules",
+   "source": [
+    ".github/agent-rules/agent_rules_check.py"
+   ],
+   "run": "python3 .github/agent-rules/agent_rules_check.py --selftest",
+   "mutants": [
+    {
+     "id": "pin-ignored",
+     "why": "a changed Ponytail copy is not the pinned one: red",
+     "file": ".github/agent-rules/agent_rules_check.py",
+     "find": "    elif hashlib.sha256(p.read_bytes()).hexdigest() != PONYTAIL_SHA256:",
+     "replace": "    elif False:",
+     "expect": "FAIL  a line added to the pinned Ponytail copy"
+    },
+    {
+     "id": "empty-section-ok",
+     "why": "a required section with nothing under it: red",
+     "file": ".github/agent-rules/agent_rules_check.py",
+     "find": "            elif not body:",
+     "replace": "            elif False:",
+     "expect": "FAIL  a required section emptied"
+    },
+    {
+     "id": "badge-path-unchecked",
+     "why": "if the badge stops reading the files DAILY-RUN.md names, AGENTS.md never reaches it: red",
+     "file": ".github/agent-rules/agent_rules_check.py",
+     "find": "BADGE_PHRASES = [\"rehearsal/loop/DAILY-RUN.md\", \"DAILY-RUN.md itself and the files it names\"]",
+     "replace": "BADGE_PHRASES = [\"rehearsal/loop/DAILY-RUN.md\"]",
+     "expect": "FAIL  the badge's prompt stops reading named files"
+    },
+    {
+     "id": "daily-run-unchecked",
+     "why": "DAILY-RUN.md must name AGENTS.md: red when it stops",
+     "file": ".github/agent-rules/agent_rules_check.py",
+     "find": "    if daily is None or \"AGENTS.md\" not in daily:",
+     "replace": "    if daily is None:",
+     "expect": "FAIL  DAILY-RUN.md stops naming AGENTS.md"
+    },
+    {
+     "id": "paid-clauses-unchecked",
+     "why": "a paid-usage section with its clauses dropped is a hollowed rule: red",
+     "file": ".github/agent-rules/agent_rules_check.py",
+     "find": "                if c not in flat:",
+     "replace": "                if False:",
+     "expect": "FAIL  the paid-usage crash clause dropped"
+    }
+   ]
+  },
+  {
+   "id": "keystone-model",
+   "source": [
+    "formal/keystone/run.sh",
+    "formal/keystone/Keystone.tla"
+   ],
+   "run": "sh formal/keystone/run.sh",
+   "timeout": 1500,
+   "mutants": [
+    {
+     "id": "law-forgets-self-dealing",
+     "why": "if the model's law stops recording a payment to a disqualified person as 4941 self-dealing, the break configs must stop ending as expected",
+     "file": "formal/keystone/Keystone.tla",
+     "find": "IF isFdn /\\ IsDP(to) /\\ ~excepted THEN {\"4941\"} ELSE {}",
+     "replace": "IF FALSE THEN {\"4941\"} ELSE {}",
+     "expect": "UNEXPECTED"
+    }
+   ]
+  },
+  {
+   "id": "declared-plan",
+   "source": [
+    "rehearsal/synthetic/declared_plan.py"
+   ],
+   "requires": [
+    "rehearsal/synthetic/declared_plan.py"
+   ],
+   "run": "python3 rehearsal/synthetic/declared_plan.py --selftest",
+   "wired_via": "rehearsal-selftest",
+   "wired_proof": "declared_plan.py --selftest passes",
+   "mutants": [
+    {
+     "id": "early-advance-ok",
+     "why": "an advance paid too early under the plan must fail (Reg. 1.62-2)",
+     "file": "rehearsal/synthetic/declared_plan.py",
+     "find": "if ev.get(\"advance\", 0) > 0:",
+     "replace": "if ev.get(\"advance\", 0) > 10**9:"
+    },
+    {
+     "id": "home-office-unchecked",
+     "why": "a home rented to the employer must fail business connection",
+     "file": "rehearsal/synthetic/declared_plan.py",
+     "find": "if ev[\"line\"] == \"home_office\":",
+     "replace": "if ev[\"line\"] == \"nothing\":"
+    }
+   ]
+  },
+  {
+   "id": "substance",
+   "source": [
+    "rehearsal/synthetic/substance.py"
+   ],
+   "requires": [
+    "rehearsal/synthetic/substance.py"
+   ],
+   "run": "python3 rehearsal/synthetic/substance.py --selftest",
+   "wired_via": "rehearsal-selftest",
+   "wired_proof": "substance.py --selftest passes",
+   "mutants": [
+    {
+     "id": "tax-only-step-passes",
+     "why": "a step with only a tax purpose must fail SB2 (7701(o))",
+     "file": "rehearsal/synthetic/substance.py",
+     "find": "checks.append((\"SB2\", \"fail\" if tax_only and applies else",
+     "replace": "checks.append((\"SB2\", \"fail\" if False else"
+    }
+   ]
+  },
+  {
+   "id": "hiring",
+   "source": [
+    "rehearsal/synthetic/hiring.py"
+   ],
+   "requires": [
+    "rehearsal/synthetic/hiring.py"
+   ],
+   "run": "python3 rehearsal/synthetic/hiring.py --selftest",
+   "wired_via": "rehearsal-selftest",
+   "wired_proof": "hiring.py --selftest passes",
+   "mutants": [
+    {
+     "id": "household-staff-arms-length",
+     "why": "household staff must fail arm's length (262; Schedule H)",
+     "file": "rehearsal/synthetic/hiring.py",
+     "find": "if h.get(\"work_for\") == \"owner_household\":",
+     "replace": "if h.get(\"work_for\") == \"nobody\":"
+    },
+    {
+     "id": "1563-off",
+     "why": "a parent at 50% or less is not owner-side under 1563",
+     "file": "rehearsal/synthetic/hiring.py",
+     "find": "if test == \"1563\":",
+     "replace": "if test == \"none\":"
+    }
+   ]
+  },
+  {
+   "id": "guard-selftest",
+   "source": [
+    ".github/mutation/mutation_guard.py"
+   ],
+   "run": "python3 .github/mutation/mutation_guard.py --selftest",
+   "mutants": [
+    {
+     "id": "or-true-counts-as-run",
+     "why": "a step that runs a check with '|| true' after it is not wired: the || swallows red (Grokbot H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif re.search(r\"\\|\\|\", ln[ln.index(cmd):]):",
+     "replace": "elif False:"
+    },
+    {
+     "id": "exit-before-counts-as-run",
+     "why": "an 'exit 0' before a check's command ends the script first, so the check never runs (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "if re.match(r\"^(exit|return)\\b\", ln) and not depth:",
+     "replace": "if False:"
+    },
+    {
+     "id": "echo-text-counts-as-run",
+     "why": "a check's command only inside an echo or a quote is text, not a run (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "if not head.startswith(cmd):",
+     "replace": "if False:"
+    },
+    {
+     "id": "if-block-counts-as-run",
+     "why": "a check's command inside an if block may never run (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif depth:\n",
+     "replace": "elif False:\n"
+    },
+    {
+     "id": "set-plus-e-ignored",
+     "why": "'set +e' before a check's command lets its red pass (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "if re.search(r\"\\bset\\s+(\\+e|\\+o\\s+errexit)\\b\", ln):",
+     "replace": "if False:"
+    },
+    {
+     "id": "custom-shell-ignored",
+     "why": "a step shell without exit-on-error ('bash {0}') lets a red command pass (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "if shell is not None and str(shell).strip() not in (\"bash\", \"sh\"):",
+     "replace": "if False:"
+    },
+    {
+     "id": "trigger-types-ignored",
+     "why": "a pull-request trigger limited to 'closed' never runs on a push (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "        if lost:\n",
+     "replace": "        if False:\n"
+    },
+    {
+     "id": "trigger-branch-ignored",
+     "why": "a pull-request trigger for a branch that isn't main never runs here (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "            if not took:\n                return \"its pull-request trigger's 'branches'",
+     "replace": "            if False:\n                return \"its pull-request trigger's 'branches'"
+    },
+    {
+     "id": "needs-chain-ignored",
+     "why": "a job that needs a job that never runs is skipped too, and nothing goes red (H1)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "why = job_gate(jobs, str(n), seen + (jname,))",
+     "replace": "why = None"
+    },
+    {
+     "id": "main-case-not-rerun",
+     "why": "a known-bad case weakened in place is judged against main's version of it (Grokbot H2)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "for m in old or []:",
+     "replace": "for m in []:"
+    },
+    {
+     "id": "dropped-check-ignored",
+     "why": "a check on main dropped from checks.json while its files remain is red (H2)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "            rows.append((\"dropped?\", bc[\"id\"], json.dumps(bc.get(\"source\", []))))",
+     "replace": "            pass"
+    },
+    {
+     "id": "no-main-is-green",
+     "why": "main's checks.json that can't be read is red, not a skipped comparison (H2)",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "rows.append((\"BASE\", \"-\",",
+     "replace": "rows.append((\"note\", \"-\","
+    },
+    {
+     "id": "negated-path-ignored",
+     "why": "a later '!pattern' in a path filter takes a file back out, as GitHub reads it",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "took = not neg",
+     "replace": "took = True"
+    },
+    {
+     "id": "job-continue-on-error-ignored",
+     "why": "a job with continue-on-error lets a red check pass",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif job.get(\"continue-on-error\") not in (None, False):",
+     "replace": "elif False:"
+    },
+    {
+     "id": "child-sources-dropped",
+     "why": "a check run through another needs its own sources inside the other's path filter",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "list(check.get(\"source\", [])) + list(more)",
+     "replace": "list(check.get(\"source\", []))"
+    },
+    {
+     "id": "step-if-ignored",
+     "why": "a step with an 'if:' that may skip it is not proof the check runs",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif st.get(\"if\") is not None and str(st[\"if\"]).strip() not in ALWAYS_IF:",
+     "replace": "elif False:"
+    },
+    {
+     "id": "comment-counts-as-run",
+     "why": "a command in a comment line is not a run",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "if not ln.strip().startswith(\"#\")",
+     "replace": "if True"
+    },
+    {
+     "id": "proof-not-required",
+     "why": "a check run through another counts only when the other printed its proof line",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "elif not re.search(r\"^\\s*ok\\b.*\" + re.escape(proof), out, re.M | re.I):",
+     "replace": "elif False:"
+    },
+    {
+     "id": "missing-file-silently-green",
+     "why": "a check whose file is missing, with no pending note, must be red",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "            if not c.get(\"pending\"):\n                probs.append",
+     "replace": "            if False:\n                probs.append"
+    },
+    {
+     "id": "survivor-ignored",
+     "why": "the guard must go red when a mutant survives",
+     "file": ".github/mutation/mutation_guard.py",
+     "find": "status, detail = \"SURVIVED\", f\"stayed green: {m['why']}\"",
+     "replace": "status, detail = \"ok\", f\"stayed green: {m['why']}\""
+    }
+   ]
+  },
+  {
+   "id": "team-score",
+   "source": [
+    ".github/team-score/team_score.py"
+   ],
+   "run": "python3 .github/team-score/team_score.py --selftest",
+   "timeout": 900,
+   "mutants": [
+    {
+     "id": "verdict-step-text-only",
+     "why": "the gate's verdict step must really run main's gate, not just hold its text (Grokbot H1)",
+     "file": ".github/team-score/team_score.py",
+     "find": "        if not ran:\n",
+     "replace": "        if False:\n"
+    },
+    {
+     "id": "owner-ok-expr-loose",
+     "why": "OWNER_OK must be exactly 'the label check succeeded and said ok' (H1)",
+     "file": ".github/team-score/team_score.py",
+     "find": "if \" \".join(str(st[\"env\"][\"OWNER_OK\"]).split()) != OWNER_OK_EXPR:",
+     "replace": "if False:"
+    },
+    {
+     "id": "ok-set-by-hand",
+     "why": "only main's gate may set ok in the label check, never 'ok=true' by hand (H1)",
+     "file": ".github/team-score/team_score.py",
+     "find": "if re.match(r\"^ok=\", seg) and seg not in (\"ok=false\", OK_FROM_GATE):",
+     "replace": "if False:"
+    },
+    {
+     "id": "push-time-any-branch",
+     "why": "the push time is this pull request's own first run for the commit, every page (Grokbot H3)",
+     "file": ".github/team-score/team_score.py",
+     "find": "if not (\"--paginate\" in runs and \"event=pull_request\" in runs and \".number == $PR\" in runs):",
+     "replace": "if False:"
+    },
+    {
+     "id": "push-time-workflow-any-branch",
+     "why": "the gate's workflow must date the push by this pull request's own runs (H3)",
+     "file": ".github/workflows/team-score.yml",
+     "find": "--paginate \"repos/$REPO/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100\"",
+     "replace": "\"repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=100\""
+    },
+    {
+     "id": "red-on-main-scores-none",
+     "why": "a self-test red on main is unmeasured, not 'no cases' (Grokbot H4)",
+     "file": ".github/team-score/team_score.py",
+     "find": "        if on_main and code:\n",
+     "replace": "        if False:\n"
+    },
+    {
+     "id": "citations-masked",
+     "why": "674(b)(6) and 674(b)(7) are two cases, not one (Grokbot H5)",
+     "file": ".github/team-score/team_score.py",
+     "find": "return m[0] if after == \"(\" or (before == \"(\" and after == \")\") else \"#\"",
+     "replace": "return \"#\""
+    },
+    {
+     "id": "name-numbers-merged",
+     "why": "SK1 and SK3 are two cases; a number inside a case's name is kept",
+     "file": ".github/team-score/team_score.py",
+     "find": "NUMBER = re.compile(r\"(?<![A-Za-z_])\\d+(?:\\.\\d+)?(?![A-Za-z_\\d])\")",
+     "replace": "NUMBER = re.compile(r\"\\d+\")"
+    },
+    {
+     "id": "same-line-cases-merged",
+     "why": "two cases that print the same line are two cases, so dropping one is a drop",
+     "file": ".github/team-score/team_score.py",
+     "find": "found.add(key if seen[key] == 1 else f\"{key} (copy {seen[key]})\")",
+     "replace": "found.add(key)"
+    },
+    {
+     "id": "force-push-ignored",
+     "why": "a force-push back to an older commit after the label is a new push, so the label no longer counts",
+     "file": ".github/team-score/team_score.py",
+     "find": "    if pushed_at and moved_at and moved_at > pushed_at:\n        pushed_at = moved_at",
+     "replace": "    moved_at = moved_at"
+    },
+    {
+     "id": "stale-label-honored",
+     "why": "the owner's label counts only when it was put on after the latest push",
+     "file": ".github/team-score/team_score.py",
+     "find": "if labeled_at <= pushed_at:",
+     "replace": "if False:"
+    },
+    {
+     "id": "cases-counted-not-checked",
+     "why": "a known-bad case weakened in place (same id, same count) must read as a drop",
+     "file": ".github/team-score/team_score.py",
+     "find": "return hashlib.sha256(body.encode()).hexdigest()[:10]",
+     "replace": "return \"same\""
+    },
+    {
+     "id": "selftest-cases-counted",
+     "why": "a self-test case swapped for another (same count) must read as a drop",
+     "file": ".github/team-score/team_score.py",
+     "find": "return found or {\"(green, prints no cases)\"}",
+     "replace": "return {str(len(found))} if found else {\"(green, prints no cases)\"}"
+    },
+    {
+     "id": "sibling-clash-ignored",
+     "why": "two open pull requests adding one question number for different questions must be red",
+     "file": ".github/team-score/team_score.py",
+     "find": "if n in theirs and n not in main_q and theirs[n] != title:",
+     "replace": "if False:"
+    },
+    {
+     "id": "gate-skipped-on-failed-label-check",
+     "why": "the gate must run even when the label check fails; a skipped required check counts as passing",
+     "file": ".github/workflows/team-score.yml",
+     "find": "    if: ${{ !cancelled() }}\n",
+     "replace": ""
+    },
+    {
+     "id": "ok-from-failed-label-check",
+     "why": "the owner's OK counts only when the label check succeeded",
+     "file": ".github/workflows/team-score.yml",
+     "find": "needs.owner-ok.result == 'success' && ",
+     "replace": ""
+    },
+    {
+     "id": "count-drop-ignored",
+     "why": "a team score count going down must turn the gate red",
+     "file": ".github/team-score/team_score.py",
+     "find": "elif a is None or a < b:",
+     "replace": "elif a is None:"
+    },
+    {
+     "id": "ok-without-reason",
+     "why": "the owner's label counts only with a 'Team score drop: <reason>' line",
+     "file": ".github/team-score/team_score.py",
+     "find": "if body is not None and reason:",
+     "replace": "if body is not None:"
+    },
+    {
+     "id": "pr-grades-itself",
+     "why": "the packet grader must come from main, so a pull request cannot loosen the grader it is scored by",
+     "file": ".github/team-score/team_score.py",
+     "find": "str(grader / \"tests\" / \"rehearsal\" / \"packet_scorecard.py\")",
+     "replace": "str(tree / \"tests\" / \"rehearsal\" / \"packet_scorecard.py\")"
+    }
+   ]
+  }
+ ]
+}
