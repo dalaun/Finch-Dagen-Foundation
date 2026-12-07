@@ -189,7 +189,7 @@ def sc2(ctx):
 # On 2026-11-24 SC3 and SC5 passed "by construction": the only winning scenario was sized at the
 # version's own break-even, so the win was a rounding hair above zero (+66/yr on a 150,000 asset).
 # A win now counts only when it clears a margin and holds at several asset sizes.
-# PROPOSED numbers, Dalaun's to set:
+# Set by Dalaun on 2026-12-07, in his words: "Keep 3 sizes and 1%".
 MIN_SIZES = 3            # distinct asset-income sizes the win must hold at
 MARGIN_SHARE = 0.01      # structure value must exceed this share of the scenario's asset income
 
@@ -501,7 +501,9 @@ def selftest() -> int:
         ctx["stack"]["versions"]["good"]["family_trust"]["terms"]["reversion_value_share_at_inception"] = 0.10
 
     def program_from_salary(ctx):
-        ctx["results"]["results"][0]["versions"]["good"]["program_source"] = "salary"
+        # the Foundation-sending version's program money comes from salary, not the asset's income
+        for r in ctx["results"]["results"]:
+            r["versions"]["pipe"]["program_source"] = "salary"
 
     def no_assumption(ctx):
         ctx["next_moves"] = ctx["next_moves"].replace("- Working assumption: see queue\n", "", 1)
