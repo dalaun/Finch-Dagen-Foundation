@@ -501,9 +501,9 @@ def selftest() -> int:
         ctx["stack"]["versions"]["good"]["family_trust"]["terms"]["reversion_value_share_at_inception"] = 0.10
 
     def program_from_salary(ctx):
-        # the Foundation-sending version's program money comes from salary, not the asset's income
-        for r in ctx["results"]["results"]:
-            r["versions"]["pipe"]["program_source"] = "salary"
+        # at one of its three sizes, the Foundation-sending version's program money comes from salary,
+        # not the asset's income, so that size must not count toward SC5
+        ctx["results"]["results"][0]["versions"]["pipe"]["program_source"] = "salary"
 
     def no_assumption(ctx):
         ctx["next_moves"] = ctx["next_moves"].replace("- Working assumption: see queue\n", "", 1)
