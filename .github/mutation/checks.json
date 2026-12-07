@@ -333,8 +333,8 @@
      "id": "program-output-any-source",
      "why": "program output counts for SC3 only when it comes from the asset's income",
      "file": "rehearsal/synthetic/scorecard.py",
-     "find": "v.get(\"program_source\") == \"asset_income\":",
-     "replace": "v.get(\"program_source\") is not None:"
+     "find": "v.get(\"program_source\") == \"asset_income\"):",
+     "replace": "v.get(\"program_source\") is not None):"
     }
    ]
   },
