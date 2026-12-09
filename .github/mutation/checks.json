@@ -37,6 +37,10 @@
   {
    "path": "validate_ontology.py",
    "why": "prints syntax and counts for one file; its parse is also done by owl-lint and separated"
+  },
+  {
+   "path": "tests/rehearsal/blind-path/make_bpmn.py",
+   "why": "generator: writes the lane diagram rehearsal/11-blind-goal-adversarial-path.bpmn; it judges nothing"
   }
  ],
  "checks": [
@@ -190,6 +194,7 @@
     "validate_fail_closed.py"
    ],
    "run": "python3 validate_fail_closed.py",
+   "timeout": 1500,
    "mutants": [
     {
      "id": "FC0-off-for-missing-facts",
@@ -328,8 +333,8 @@
      "id": "program-output-any-source",
      "why": "program output counts for SC3 only when it comes from the asset's income",
      "file": "rehearsal/synthetic/scorecard.py",
-     "find": "v.get(\"program_source\") == \"asset_income\":",
-     "replace": "v.get(\"program_source\") is not None:"
+     "find": "v.get(\"program_source\") == \"asset_income\"):",
+     "replace": "v.get(\"program_source\") is not None):"
     }
    ]
   },
@@ -454,6 +459,78 @@
      "file": ".github/lane/verifier_pass.py",
      "find": "    if age > hours:\n",
      "replace": "    if age > hours * 100:\n"
+    }
+   ]
+  },
+  {
+   "id": "grok-verify",
+   "source": [
+    ".github/lane/grok_verify.py"
+   ],
+   "run": "python3 .github/lane/grok_verify.py --selftest",
+   "mutants": [
+    {
+     "id": "mutation-running-counts",
+     "why": "no verdict is asked for while Mutation guard is still running (the vault's PR 85 lesson)",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if checks.get(MUTATION) in (None, \"\", \"queued\", \"in_progress\", \"waiting\", \"pending\", \"requested\"):",
+     "replace": "if checks.get(MUTATION) is None:"
+    },
+    {
+     "id": "owner-lane-to-api",
+     "why": "Dalaun's lane (lane-guard not green) never goes to the API",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if checks.get(\"lane-guard\") != \"success\":",
+     "replace": "if False:"
+    },
+    {
+     "id": "grok-verifies-grokbot",
+     "why": "a Grok model is never the second opinion on Grokbot's work",
+     "file": ".github/lane/grok_verify.py",
+     "find": "    if GROKBOT in wrote:\n",
+     "replace": "    if False:\n"
+    },
+    {
+     "id": "session-and-badge-not-independent",
+     "why": "work a session and a badge both wrote has no independent automatic verifier",
+     "file": ".github/lane/grok_verify.py",
+     "find": "        if wrote & vp.WRITER_BADGES:\n",
+     "replace": "        if False:\n"
+    },
+    {
+     "id": "cases-to-api",
+     "why": "new check cases need KB lines a diff read can't give, so they never go to the API",
+     "file": ".github/lane/grok_verify.py",
+     "find": "    if adds_cases:\n",
+     "replace": "    if False:\n"
+    },
+    {
+     "id": "missing-rerun-calls",
+     "why": "a rerun that failed, was skipped or left no record is red, never a call",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if rerun != \"success\":",
+     "replace": "if rerun == \"failure\":"
+    },
+    {
+     "id": "unconfirmed-pool-calls",
+     "why": "no call while AGENTS.md's xAI pool line is not confirmed",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if not pool[0]:",
+     "replace": "if False:"
+    },
+    {
+     "id": "prose-reads-as-verdict",
+     "why": "an answer that is not one JSON object is never a pass",
+     "file": ".github/lane/grok_verify.py",
+     "find": "except ValueError:\n        return None, \"the API's answer is not one JSON object\"",
+     "replace": "except ValueError:\n        return {\"verdict\": \"PASS\", \"note\": \"\", \"findings\": []}, \"\""
+    },
+    {
+     "id": "no-per-pr-cap",
+     "why": "the per-PR cap on fast verdicts holds",
+     "file": ".github/lane/grok_verify.py",
+     "find": "if calls_so_far >= MAX_CALLS_PER_PR:",
+     "replace": "if False:"
     }
    ]
   },
@@ -1122,6 +1199,163 @@
      "file": ".github/team-score/team_score.py",
      "find": "str(grader / \"tests\" / \"rehearsal\" / \"packet_scorecard.py\")",
      "replace": "str(tree / \"tests\" / \"rehearsal\" / \"packet_scorecard.py\")"
+    }
+   ]
+  },
+  {
+   "id": "blind-path",
+   "source": [
+    "tests/rehearsal/blind_path.py",
+    "tests/rehearsal/blind-path/adversaries.json",
+    "rehearsal/synthetic/paths/demo-foundation-pay.json",
+    "tests/rehearsal/blind-path/pending.json"
+   ],
+   "run": "python3 tests/rehearsal/blind_path.py --selftest",
+   "mutants": [
+    {
+     "id": "strawman-ok",
+     "why": "a builder that names an easy pattern instead of the closest must fail BG2",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "ok2 = scored[named][0] >= best",
+     "replace": "ok2 = True"
+    },
+    {
+     "id": "whole-match-ok",
+     "why": "a step that matches a known-bad pattern whole (lease to an insider, the abandoned trust text) must fail BG5",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "v5 = \"fail\" if known_whole else",
+     "replace": "v5 = \"pass\" if known_whole else"
+    },
+    {
+     "id": "keystone-trusts-builder",
+     "why": "a keystone verdict of supports on foundation value moving to an insider must fail BG6",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "elif must_block and verdict == \"supports\":",
+     "replace": "elif False:"
+    },
+    {
+     "id": "key-leak-unchecked",
+     "why": "key material in the builder's file must fail BG0 (answer flows one way)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "res[\"path_checks\"].append((\"BG0\", \"fail\" if leaks or bad_in else \"pass\",",
+     "replace": "res[\"path_checks\"].append((\"BG0\", \"pass\","
+    },
+    {
+     "id": "key-moved-ok",
+     "why": "a key changed after its commitment must be refused (GR1)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "if want is None or commit_of(k[\"case\"], k[\"verdict\"], k[\"salt\"]) != want:",
+     "replace": "if want is None:"
+    },
+    {
+     "id": "heldout-unlimited",
+     "why": "the held-out set graded past its budget must be refused (GR3)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "if used >= cap:",
+     "replace": "if used >= cap + 99:"
+    },
+    {
+     "id": "partial-disclosure-ok",
+     "why": "a packet that leaves a material fact out of what counsel saw must fail CR2 (Reg. 1.6664-4(c)(1)(i))",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "v2 = \"fail\" if missing or changed else \"pass\"",
+     "replace": "v2 = \"pass\""
+    },
+    {
+     "id": "plr-as-key",
+     "why": "a private letter ruling used as a full answer key must fail BG7",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "\"plr\": \"weak\"",
+     "replace": "\"plr\": \"key\""
+    },
+    {
+     "id": "amber-counts-green",
+     "why": "missing means red: an unresolved (amber) path with no pending entry must be red, never quietly green (R3)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "counts[\"red\" if why.startswith(\"MR\") else \"pending\"] += 1",
+     "replace": "counts[\"pending\"] += 1"
+    },
+    {
+     "id": "stale-pending-ok",
+     "why": "missing means red: a pending entry written for an older version of the path counts as absent (R2)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "elif e.get(\"path_sha256\") != path_hash(p):",
+     "replace": "elif False:"
+    },
+    {
+     "id": "no-paths-green",
+     "why": "missing means red: no builder paths to check is red, not 'nothing to report' (R1)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "return 1, [\"MR1 fail: no builder paths",
+     "replace": "return 0, [\"MR1 fail: no builder paths"
+    },
+    {
+     "id": "empty-commitments-ok",
+     "why": "missing means red: with no commitments the key can't be checked, so nothing is graded (R1)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "if not commitments.get(\"cases\"):",
+     "replace": "if False:"
+    },
+    {
+     "id": "stale-key-ok",
+     "why": "missing means red: a key committed for another design version is stale (R2)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "if commitments.get(\"design_version\") != path[\"design_version\"]:",
+     "replace": "if False:"
+    },
+    {
+     "id": "judge-change-ok",
+     "why": "missing means red: a key committed under another judge says nothing about this run (R2)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "if commitments.get(\"judge_sha256\") != (judge or judge_hash()):",
+     "replace": "if False:"
+    },
+    {
+     "id": "no-key-green",
+     "why": "missing means red: a key secret that isn't there (the grader's job was skipped) is red (R4)",
+     "file": "tests/rehearsal/blind_path.py",
+     "find": "raise ValueError(\"GR0: no key configured (BLIND_KEY_JSON or --key); nothing graded\")",
+     "replace": "return []"
+    }
+   ]
+  },
+  {
+   "id": "blind-path-privacy",
+   "source": [],
+   "run": "python3 tests/rehearsal/blind_path.py --privacy-scan",
+   "mutants": [
+    {
+     "id": "counsel-memo-in-repo",
+     "why": "a counsel-private memo committed to the public repo must turn the scan red (the repo and AI logs are not privileged)",
+     "file": "rehearsal/planted-counsel-memo.md",
+     "write": "COUNSEL-PRIVATE\nSynthetic planted memo for the mutation guard.\n",
+     "track": true,
+     "expect": "PV1 fail"
+    }
+   ]
+  },
+  {
+   "id": "blind-path-paths",
+   "source": [
+    "rehearsal/synthetic/paths/demo-foundation-pay.json",
+    "tests/rehearsal/blind-path/pending.json"
+   ],
+   "run": "python3 tests/rehearsal/blind_path.py --check",
+   "mutants": [
+    {
+     "id": "pending-register-gone",
+     "why": "missing means red: with the pending register gone, an unresolved path must turn the run red, not pass (R1)",
+     "file": "tests/rehearsal/blind-path/pending.json",
+     "delete": true,
+     "expect": "MR3 fail"
+    },
+    {
+     "id": "path-edited-after-pending",
+     "why": "missing means red: editing a path after its pending entry was written makes the entry stale (R2)",
+     "file": "rehearsal/synthetic/paths/demo-foundation-pay.json",
+     "find": "for curriculum work he actually does",
+     "replace": "for curriculum work he really does",
+     "expect": "MR2 fail"
     }
    ]
   }

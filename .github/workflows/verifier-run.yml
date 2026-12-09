@@ -1,4 +1,5 @@
 name: Verifier run (foundation badge)
+run-name: Verifier run for PR ${{ inputs.pr }}   # verifier-auto.yml reads this to start one run per pull request, not two
 
 # Verifies a pull request that a Claude chat session wrote, under the foundation
 # badge, and records the verdict with the verifier app.
