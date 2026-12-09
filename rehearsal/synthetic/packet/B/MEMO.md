@@ -75,9 +75,9 @@ All figures come from the seeded synthetic year (`rehearsal/synthetic`), not any
 
 - Base year, doing nothing versus the structure: the structure costs 6,015 a year (structure gap).
 - Break-even extra asset income, unrelated individual trustee: 170,300 a year (route R2 or R3; 149,500 before the PR 94 founder NII fix); with a professional trustee none up to 1,000,000.
-- With a 10 percent Foundation share (route R2): none up to 1,000,000 a year (343,600 before the PR 94 fix; the 10 percent gift is a family cost at w = 0).
+- With a 2 percent Foundation share (route R2, the founder's pick replacing the 10 percent placeholder, Q33): 206,100 a year (at 10 percent there was none up to 1,000,000; the gift is a family cost at w = 0).
 - `asset_sized` (150,000 a year of asset income, ASSUMPTION): route R2 is about even with doing nothing (+13 a year; +1,592 before the PR 94 fix), consistent with the 20,200 extra the engine now needs on top of 150,000.
-- `asset_sized_pipeline` (350,000 a year, ASSUMPTION): route R2 beats doing nothing by 26,384 a year; with the 10 percent Foundation share, by 2,029.
+- `asset_sized_pipeline` (350,000 a year, ASSUMPTION): route R2 beats doing nothing by 17,205 a year; with the 2 percent Foundation share, by 12,744 (engine run 2026-12-09).
 
 ## Illinois residence test
 
