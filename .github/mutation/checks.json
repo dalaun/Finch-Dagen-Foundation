@@ -392,9 +392,9 @@
      "id": "score-typed-by-hand",
      "why": "a ledger score typed by hand, not computed by the engine, must fail",
      "file": "rehearsal/loop/score-ledger.csv",
-     "find": "provisional (amber checks),8,-9915,-10953,10953,none,none,none",
-     "replace": "provisional (amber checks),8,-9915,-10000,10953,none,none,none",
-     "count": 2,
+     "find": "provisional (amber checks),8,-9278,-10315,10315,none,none,none",
+     "replace": "provisional (amber checks),8,-9278,-10000,10315,none,none,none",
+     "count": 1,
      "expect": "rows differ"
     }
    ]

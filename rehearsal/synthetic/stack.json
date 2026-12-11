@@ -641,8 +641,8 @@
           "beneficiary_sole_power_to_vest_in_self": false
         },
         "terms_note": "The founder is a trustee for administration; an independent special distribution trustee holds every distribution decision (674(c)). His power to remove it is limited to naming another independent trustee (Reg. 1.674(d)-2(a)). Terms match route R2 in grantor-routes.json; grantor_check.py derives non-grantor, matching grantor false. The independent trustee's fee is the flat_independent fee (PLACEHOLDER).",
-        "foundation_share_of_distribution": 0.1,
-        "foundation_share_note": "ASSUMPTION: 10 percent is a placeholder for Dalaun's own choice. The trust pays it as a 642(c)(1) set-aside; counsel-queue.md Q15 asks a CPA how that is taxed and whether it makes the trust a 4947(a)(2) split-interest trust (see also Q9). Everything else is steward_r2."
+        "foundation_share_of_distribution": 0.02,
+        "foundation_share_note": "Dalaun's pick (2026-12-02): 2 percent, replacing the 10 percent placeholder; 10 percent had no break-even (counsel-queue.md Q33). The trust pays it as a 642(c)(1) set-aside; counsel-queue.md Q15 asks a CPA how that is taxed and whether it makes the trust a 4947(a)(2) split-interest trust (see also Q9). Everything else is steward_r2."
       },
       "foundation": {
         "exists": true,

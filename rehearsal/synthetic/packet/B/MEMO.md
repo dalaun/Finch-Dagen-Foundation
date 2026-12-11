@@ -63,7 +63,7 @@ Each is `likely` or `open`; what the lawyer decides on each is stated in the lin
 - **Q30. Is this friend independent under 672(c), and what does the trust document need so the friend stays independent?** Confidence: likely. [Q30](../research/Q30.md)
 - **Q31. Can an adult sibling of the founder, paid for services, be the independent co-trustee, or be paid by the Foundation or the operating company?** Confidence: likely. [Q31](../research/Q31.md)
 - **Q32. What do the yearly tax filings and bookkeeping for the Family Trust and the Foundation really cost?** Confidence: open. [Q32](../research/Q32.md)
-- **Q33. Is 10 percent the right share of the trust's income for the Foundation, when a 2 percent share still has a break-even and 10 percent has none?** Confidence: open. [Q33](../research/Q33.md)
+- **Q33. Is 2 percent of the trust's distribution, the founder's pick replacing a 10 percent placeholder that never broke even, a sensible Foundation share, and should the instrument fix it or leave it to the trustee?** Confidence: open. [Q33](../research/Q33.md)
 - **Q34. Can the founder be paid a one-dollar salary plus fringe benefits by the operating and management companies?** Confidence: open. Illinois or state text pending, needs Dalaun (1 claim). [Q34](../research/Q34.md)
 - **Q35. Can the Foundation meet its payout through grants to other foundations or collaboratives?** Confidence: open. [Q35](../research/Q35.md)
 - **Q36. How much will the management company really pay the founder in consulting revenue each year?** Confidence: open. [Q36](../research/Q36.md)
@@ -75,9 +75,9 @@ All figures come from the seeded synthetic year (`rehearsal/synthetic`), not any
 
 - Base year, doing nothing versus the structure: the structure costs 6,015 a year (structure gap).
 - Break-even extra asset income, unrelated individual trustee: 170,300 a year (route R2 or R3; 149,500 before the PR 94 founder NII fix); with a professional trustee none up to 1,000,000.
-- With a 10 percent Foundation share (route R2): none up to 1,000,000 a year (343,600 before the PR 94 fix; the 10 percent gift is a family cost at w = 0).
+- With a 2 percent Foundation share (route R2, the founder's pick replacing the 10 percent placeholder, Q33): 206,100 a year (at 10 percent there was none up to 1,000,000; the gift is a family cost at w = 0).
 - `asset_sized` (150,000 a year of asset income, ASSUMPTION): route R2 is about even with doing nothing (+13 a year; +1,592 before the PR 94 fix), consistent with the 20,200 extra the engine now needs on top of 150,000.
-- `asset_sized_pipeline` (350,000 a year, ASSUMPTION): route R2 beats doing nothing by 26,384 a year; with the 10 percent Foundation share, by 2,029.
+- `asset_sized_pipeline` (350,000 a year, ASSUMPTION): route R2 beats doing nothing by 17,205 a year; with the 2 percent Foundation share, by 12,744 (engine run 2026-12-09).
 
 ## Illinois residence test
 
