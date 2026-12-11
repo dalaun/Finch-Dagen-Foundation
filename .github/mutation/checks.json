@@ -257,6 +257,13 @@
      "file": "rehearsal/synthetic/grantor_check.py",
      "find": "\"fail\" if rev > 0.05 else \"pass\"",
      "replace": "\"fail\" if rev > 0.06 else \"pass\""
+    },
+    {
+     "id": "share-label-drift-ignored",
+     "why": "a label stating a Foundation share the engine no longer uses must turn this run red (the 10 percent label stood over a 2 percent share from Dec 2 to Dec 11)",
+     "file": "rehearsal/synthetic/rehearsal_run.py",
+     "find": "if abs(float(said) - share * 100) > 1e-9:",
+     "replace": "if abs(float(said) - share * 100) > 100:"
     }
    ]
   },
