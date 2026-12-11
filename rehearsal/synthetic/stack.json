@@ -575,7 +575,7 @@
       "facts_basis": "AS DESIGNED, copied from flat_independent; only the trustee terms differ. Here the founder is sole trustee with no discretion over income shares and principal limited to a fixed standard."
     },
     "steward_r2_pipeline": {
-      "label": "steward_r2 with a pipeline to the Foundation: the Family Trust sends 10 percent of its distribution to the Foundation (ASSUMPTION, a placeholder for Dalaun's own choice of share)",
+      "label": "steward_r2 with a pipeline to the Foundation: the Family Trust sends 2 percent of its distribution to the Foundation (Dalaun's pick 2026-12-02, replacing a 10 percent placeholder; see foundation_share_note)",
       "llcs": [
         "management_company",
         "operating_company",

@@ -585,6 +585,20 @@ def break_even(sc, rows, stack, grader, vid, trustee_kind, cap=1_000_000.0):
 
 # ------------------------------------------------------------------ selftest
 
+def share_label_drift(stack: dict) -> list[str]:
+    """A version's label that states its Foundation share in words must match the number the engine uses.
+    The number changed to 2 percent on Dec 2 while the label kept saying 10 percent (findings ledger, 2026-12-10)."""
+    out = []
+    for vid, v in stack.get("versions", {}).items():
+        share = (v.get("family_trust") or {}).get("foundation_share_of_distribution")
+        if share is None:
+            continue
+        for said in re.findall(r"(\d+(?:\.\d+)?) percent of its distribution", v.get("label", "")):
+            if abs(float(said) - share * 100) > 1e-9:
+                out.append(f"{vid}: label says {said} percent, engine uses {share * 100:g} percent")
+    return out
+
+
 def selftest() -> int:
     fails = 0
 
@@ -732,6 +746,10 @@ def selftest() -> int:
         ok(False, "management company: an unknown tax form is refused")
     except ValueError:
         ok(True, "management company: an unknown tax form is refused")
+    real_stack = json.loads((HERE / "stack.json").read_text())
+    ok(share_label_drift(real_stack) == [], "stack.json: every label that states a Foundation share matches the engine's number")
+    drift_case = {"versions": {"x": {"label": "sends 10 percent of its distribution", "family_trust": {"foundation_share_of_distribution": 0.02}}}}
+    ok(share_label_drift(drift_case) != [], "a label saying 10 percent over an engine share of 2 percent is caught")
     # The declared-plan, substance and hiring checks carry their own self-tests;
     # CI reaches them through this one, so a loosened rule there turns this red.
     for mod in ("declared_plan.py", "substance.py", "hiring.py"):

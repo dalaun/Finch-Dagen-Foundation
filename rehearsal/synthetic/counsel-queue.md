@@ -175,13 +175,13 @@ Each entry has a stable id (Q1, Q2, ...). Moves in [../loop/NEXT-MOVES.md](../lo
 - If counsel says otherwise: break-even, and so the asset size, moves with the beneficiaries' brackets (about 32 percent for the third-fifth figure). A beneficiary in a high bracket could make the trust's retained-income bracket compare differently.
 - Status: assumed, awaiting counsel
 
-## Q15. How is a 10 percent set-aside to the foundation taxed, and does it make the trust a split-interest trust?
+## Q15. How is a 2 percent set-aside to the foundation taxed, and does it make the trust a split-interest trust?
 
 - Key: `pipeline-set-aside`
 - Raised by: backlog item R7; stack version `steward_r2_pipeline`
 - For: CPA, then lawyer
-- Question: If the Family Trust pays 10 percent of its distribution to the foundation as a set-aside deduction under 642(c)(1), how is that taxed to the trust and the beneficiaries, and does it make the trust a 4947(a)(2) split-interest trust? (See Q9 for the self-dealing side.)
-- ASSUMPTION: The 10 percent share is a placeholder for Dalaun's own choice. The trust pays it from gross income and deducts it in full; the beneficiaries are taxed only on the other 90 percent of the distribution; the trust is treated as split-interest (Q9). The rehearsal's engine does not apply the 642(c) percentage limits or the 4942 distribution rules to this flow.
+- Question: If the Family Trust pays 2 percent of its distribution to the foundation as a set-aside deduction under 642(c)(1), how is that taxed to the trust and the beneficiaries, and does it make the trust a 4947(a)(2) split-interest trust? (See Q9 for the self-dealing side.)
+- ASSUMPTION: The share is 2 percent, Dalaun's pick (2026-12-02) replacing a 10 percent placeholder (Q33). The trust pays it from gross income and deducts it in full; the beneficiaries are taxed only on the other 98 percent of the distribution; the trust is treated as split-interest (Q9). The rehearsal's engine does not apply the 642(c) percentage limits or the 4942 distribution rules to this flow.
 - Primary cite: IRC 642(c)(1), https://www.law.cornell.edu/uscode/text/26/642 and IRC 4947(a)(2), https://www.law.cornell.edu/uscode/text/26/4947 (neither read by the run that wrote this entry).
 - What the text says (as read, not a conclusion): nothing was read in this run beyond the repo's own notes.
 - If counsel says otherwise: if the set-aside is not deductible as modeled, or the share must be a different amount, the program output and the trust's and beneficiaries' tax change, and the split-interest rules may require a separate charitable trust.
@@ -200,12 +200,12 @@ Each entry has a stable id (Q1, Q2, ...). Moves in [../loop/NEXT-MOVES.md](../lo
 - If counsel says otherwise: the holding design, the fees in stack.json and which checks stay amber would change; break-even could rise if extra entities or filings are needed.
 - Status: assumed, awaiting counsel
 
-## Q17. How big must the asset be to fund a 10 percent Foundation share and still beat doing nothing?
+## Q17. How big must the asset be to fund a 2 percent Foundation share and still beat doing nothing?
 
 - Key: `asset-size-pipeline`
 - Raised by: NEXT-MOVES.md move 9; backlog item R8
 - For: CPA or appraiser
-- Question: If 10 percent of the Family Trust's distribution goes to the foundation (see Q15), what yearly net asset income, and so what asset size, makes the structure pay for itself, and is the share worth that size?
+- Question: If 2 percent of the Family Trust's distribution goes to the foundation (see Q15), what yearly net asset income, and so what asset size, makes the structure pay for itself, and is the share worth that size?
 - ASSUMPTION: The asset nets 350,000 a year, the engine's base-case break-even for `steward_r2_pipeline` with an unrelated individual trustee when it was set (343,600, rounded up to the next 10,000; on today's engine, after the PR 94 NII fix, there is none up to 1,000,000, and the scenario is not resized). At the assumed 0.07 yield (stack.json, not a market rate) that is an asset of about 5,000,000. Set from the break-even only, never adjusted to make a version pass.
 - Primary cite: none new. The tax rules are those of Q15 (IRC 642(c)(1), 4947(a)(2)), not read in this run.
 - What the text says (as read, not a conclusion): nothing was read in this run.
@@ -383,7 +383,7 @@ Each entry has a stable id (Q1, Q2, ...). Moves in [../loop/NEXT-MOVES.md](../lo
 - For: CPA
 - Question: If the Foundation is to be funded from the trust's income, what yearly share (or fixed dollar amount) is sensible, and can the trust instrument let the trustee choose each year's amount and still get the 642(c)(1) deduction for amounts actually paid?
 - Changes decision: how large the income-producing asset must be, and whether the Foundation is funded by the trust's income, by a one-off gift, or later.
-- ASSUMPTION: the share stays 10 percent in the engine (`foundation_share_of_distribution`, steward_r2_pipeline). Scratch runs (not committed) of 2 percent and 5 percent are a reading of where the engine's break-even exists, never a recommended share.
+- ASSUMPTION: the engine now uses 2 percent (`foundation_share_of_distribution`, steward_r2_pipeline), his pick; the 10 percent placeholder had no break-even. The share is still his choice for counsel to weigh, never a recommendation from the engine.
 - Primary cite: IRC 642(c)(1) and (c)(2), https://www.law.cornell.edu/uscode/text/26/642 (read 2026-11-25); IRC 4947(a)(2), https://www.law.cornell.edu/uscode/text/26/4947 (Q9, Q15; not re-read in this run). Traced in packet/research/Q33.md, with Treas. Reg. 1.642(c)-1 and 642(c)(6); no authority found on trustee-chosen amounts or on any share. A 642(c) deduction is what can make the trust a split-interest trust under 4947(a)(2).
 - What the text says (as read, not a conclusion): 642(c)(1) allows as a deduction "any amount of the gross income, without limitation, which pursuant to the terms of the governing instrument is, during the taxable year, paid for a purpose specified in section 170(c)". 642(c)(2), the permanent set-aside, covers a trust "created on or before October 9, 1969" (the page was read in fragments; the further conditions under (A) and (B) were not read in full). A trust created after that date, as the Family Trust would be, is read as limited to amounts paid under (c)(1). Whether an instrument that lets the trustee choose each year's amount still meets "pursuant to the terms of the governing instrument" was not read and is for the CPA. Scratch results on the base year: 2 percent, break-even 206,100 a year; 5 percent and 10 percent, none up to 1,000,000; scorecard 7 of 7 at 2 and 5 percent.
 - If counsel says otherwise: a different share moves the break-even from none to 206,100 across 10 to 2 percent; a fixed dollar amount or a later start would change the engine's `foundation_share_of_distribution` into a dollar term.
